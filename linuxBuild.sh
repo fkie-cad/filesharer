@@ -77,11 +77,14 @@ function buildTarget() {
     fi
     dp=$((dp & ~$EP_FLAG))
 
+    local flags="-Wall -pedantic -Wextra"
     if [[ ${mode} == $MODE_DEBUG ]]; then
-        local flags="-Wall -pedantic -Wextra -ggdb -O0 -Werror=return-type -Werror=overflow -Werror=format"
+        flags="$flags -ggdb -O0"
     else
-        local flags="-Wall -pedantic -Wextra -Ofast -Werror=return-type -Werror=overflow -Werror=format"
+        flags="$flags -Ofast"
     fi
+    flags="$flags -Werror=return-type -Werror=overflow -Werror=format"
+    flags="$flags -fvisibility=hidden"
 
     # echo "dp "$dp
     # echo "ep "$ep
@@ -98,7 +101,8 @@ function buildTarget() {
     fi
     # echo "epf "$epf
 
-    gcc -o ${dir}/FShare -Wl,-z,relro,-z,now -D_FILE_OFFSET_BITS=64 $flags $dpf $epf -L/usr/lib -lcrypto src/fshare.c src/client.c src/server.c shared/collections/*.c shared/crypto/linux/*.c shared/files/Files.c shared/files/FilesL.c shared/net/sock.c shared/net/linSock.c src/FsHeader.c -Ishared
+    flags="$flags -Wl,-z,relro,-z,now -D_FILE_OFFSET_BITS=64"
+    gcc -o ${dir}/FShare $flags $dpf $epf -L/usr/lib -lcrypto src/fshare.c src/client.c src/server.c shared/collections/*.c shared/crypto/linux/*.c shared/files/Files.c shared/files/FilesL.c shared/net/sock.c shared/net/linSock.c src/FsHeader.c -Ishared
 
     return $?
 }
