@@ -19,6 +19,7 @@ mode=$MODE_RELEASE
 help=0
 debug_print=$EP_FLAG
 clean=0
+verbose=0
 
 
 # Clean build directory from meta files
@@ -77,11 +78,11 @@ function buildTarget() {
     fi
     dp=$((dp & ~$EP_FLAG))
 
-    local flags="-Wall -pedantic -Wextra"
+    local flags="-Wl,-z,relro,-z,now -D_FILE_OFFSET_BITS=64 -Wall -pedantic -Wextra"
     if [[ ${mode} == $MODE_DEBUG ]]; then
         flags="$flags -ggdb -O0"
     else
-        flags="$flags -Ofast"
+        flags="$flags -Ofast -Wl,--gc-sections -ffunction-sections -fdata-sections"
     fi
     flags="$flags -Werror=return-type -Werror=overflow -Werror=format"
     flags="$flags -fvisibility=hidden"
@@ -101,7 +102,11 @@ function buildTarget() {
     fi
     # echo "epf "$epf
 
-    flags="$flags -Wl,-z,relro,-z,now -D_FILE_OFFSET_BITS=64"
+    if [[ $verbose == 1 ]]; 
+    then
+        flags="--verbose $flags"
+    fi
+    
     gcc -o ${dir}/FShare $flags $dpf $epf -L/usr/lib -lcrypto src/fshare.c src/client.c src/server.c shared/collections/*.c shared/crypto/linux/*.c shared/files/Files.c shared/files/FilesL.c shared/net/sock.c shared/net/linSock.c src/FsHeader.c -Ishared
 
     return $?
