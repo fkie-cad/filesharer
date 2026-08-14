@@ -8,9 +8,9 @@
 
 #include <dirent.h>
 
-#include "print.h"
+#include "../helper/print.h"
 #include "FilesL.h"
-#include "collections/Fifo.h"
+#include "../collections/Fifo.h"
 
 
 

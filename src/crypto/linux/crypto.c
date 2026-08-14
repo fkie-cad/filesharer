@@ -2,15 +2,14 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
-#include "../../../src/FsHeader.h"
+#include "../../FsHeader.h"
+#include "../../helper/numbers.h"
 
 static RSA_CTXT rsa_ctxt;
 static AES_CTXT aes_ctxt;
 
-/**
- * Init crypto
- */
 int c_init(
     char* path,
     int type
@@ -18,11 +17,11 @@ int c_init(
 {
     int s = 0;
 
-    s = RSA_init(&rsa_ctxt, RSA_PADDING, BCRYPT_SHA1_ALGORITHM);
-    if ( s < 0 )
+    s = RSA_init(&rsa_ctxt, RSA_PKCS1_OAEP_PADDING);
+    if ( s != 0 )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR: RSA_init failed\n");
+        printf("RSA_init failed\n");
 #endif
         return s;
     }
@@ -31,13 +30,23 @@ int c_init(
     {
         s = importPubKeyFromFile(path);
         if ( s != 0 )
+        {
+#ifdef ERROR_PRINT
+            printf("ERROR (0x%x): importPubKeyFromFile failed\n", s);
+#endif
             return s;
+        }
     }
     else if ( type == INIT_PRIV_KEY )
     {
         s = importPrivKeyFromFile(path);
         if ( s != 0 )
+        {
+#ifdef ERROR_PRINT
+            printf("ERROR (0x%x): importPrivKeyFromFile failed\n", s);
+#endif
             return s;
+        }
     }
     else
     {
@@ -46,10 +55,8 @@ int c_init(
 #endif
         return -1;
     }
-    
+
     s = init_AES();
-    //if ( s != 0 )
-    //    return s;
 
     return s;
 }
@@ -60,7 +67,7 @@ int init_AES()
     if ( s < 0 )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR: AES_init failed\n");
+        printf("AES_init failed\n");
 #endif
         return -1;
     }
@@ -68,11 +75,10 @@ int init_AES()
     if ( AES_STD_BLOCK_SIZE != aes_ctxt.block_size )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR: static BLOCK_SIZE != calculated block size\n");
+        printf("static BLOCK_SIZE != calculated block size\n");
 #endif
         return -1;
     }
-
     return s;
 }
 
@@ -97,34 +103,33 @@ int generateRand(
     uint32_t rand_ln
 )
 {
-    int s;
-    RtlZeroMemory(rand, rand_ln);
-    s = BCryptGenRandom(
-        NULL,
+    int status;
+    memset(rand, 0, rand_ln);
+    status = AES_generateRandom(
         rand,
-        rand_ln,
-        BCRYPT_USE_SYSTEM_PREFERRED_RNG
+        (int)rand_ln
     );
-    if ( s != 0 )
+    if ( status != 0 )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR: BCryptGenRandom failed\n");
+        printf("AES_generateRandom failed\n");
 #endif
-        return s;
+        rand = NULL;
+        rand_ln = 0;
     }
 
-    return 0;
+    return status;
 }
 
 int importPubKeyFromFile(
     const char* path
 )
 {
-    int s = RSA_importPubKeyFromFile(&rsa_ctxt, path, KEY_TYPE_DER);
+    int s = RSA_importPubKeyFromFile(&rsa_ctxt, path);
     if ( s != 0 )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR (0x%x): RSA import public key failed\n", s);
+        printf("RSA_importPubKeyFromFile failed\n");
 #endif
         return s;
     }
@@ -136,11 +141,11 @@ int importPrivKeyFromFile(
     const char* path
 )
 {
-    int s = RSA_importPrivKeyFromFile(&rsa_ctxt, path, KEY_TYPE_DER);
+    int s = RSA_importPrivKeyFromFile(&rsa_ctxt, path);
     if ( s != 0 )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR (0x%x): RSA import private key failed\n", s);
+        printf("RSA_importPrivKeyFromFile failed\n");
 #endif
         return s;
     }
@@ -153,7 +158,7 @@ int generateAESKey(
     uint32_t secret_ln
 )
 {
-    int s = 0;
+    int s;
 
     if ( aes_ctxt.key != NULL )
     {
@@ -168,7 +173,7 @@ int generateAESKey(
     if ( s < 0 )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR: AES_generateKey failed (0x%x)\n", s);
+        printf("AES_generateKey failed\n");
 #endif
         return s;
     }
@@ -197,12 +202,12 @@ int encryptKey(
         plain, 
         plain_ln, 
         encrypted, 
-        (PULONG)encrypted_ln
+        encrypted_ln
     );
     if ( s != 0 )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR: RSA_encrypt failed\n");
+        printf("RSA_encrypt failed\n");
 #endif
         return s;
     }
@@ -224,13 +229,13 @@ int decryptKey(
         encrypted, 
         encrypted_ln, 
         plain, 
-        (PULONG)plain_ln
+        plain_ln
     );
     if ( s != 0 )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR: RSA_decrypt failed\n");
-#endif 
+        printf("RSA_decrypt failed\n");
+#endif
         return s;
     }
 
@@ -253,14 +258,14 @@ int encryptData(
         plain,
         plain_ln,
         encrypted,
-        (PULONG)encrypted_ln,
+        encrypted_ln,
         iv,
         iv_ln
     );
     if ( s < 0 )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR: AES_encrypt failed\n");
+        printf("AES_encrypt failed\n");
 #endif
         return s;
     }
@@ -284,14 +289,14 @@ int decryptData(
         encrypted,
         encrypted_ln,
         plain,
-        (PULONG)plain_ln,
+        plain_ln,
         iv,
         iv_ln
     );
-    if ( s < 0 )
+    if ( s != 0 )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR: AES_decrypt failed\n");
+        printf("AES_decrypt failed\n");
 #endif
         return s;
     }
@@ -318,22 +323,20 @@ int delete_AESKey()
     return AES_deleteKey(&aes_ctxt);
 }
 
-//#include <intrin.h>
-//// # : 8^16  2^48
-//int rotate64Iv(uint8_t* iv, uint32_t id)
-//{
-//    int s = 0;
-//
-//    uint32_t i;
-//    uint8_t rot;
-//
-//    for ( i = 0; i < 0x10; i++ )
-//    {
-//        rot = id % 0x8;
-//        iv[i] = _rotl8(iv[i], rot);
-//    
-//        id = id >> 0x3;
-//    }
-//
-//    return s;
-//}
+int rotate64Iv(uint8_t* iv, uint32_t id)
+{
+    int s = 0;
+
+    uint32_t i;
+    uint8_t rot;
+
+    for ( i = 0; i < 0x10; i++ )
+    {
+        rot = id % 0x8;
+        iv[i] = rotl8(iv[i], rot);
+
+        id = id >> 0x3;
+    }
+
+    return s;
+}

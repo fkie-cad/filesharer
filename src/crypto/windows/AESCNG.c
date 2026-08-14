@@ -5,9 +5,9 @@
 #include <wincrypt.h> // old
 #include <stdlib.h>
 
-#include "../../winDefs.h"
-#include "../../print.h"
-#include "../../winErrPrint.h"
+#include "../../helper/winDefs.h"
+#include "../../helper/print.h"
+#include "../../helper/winErrPrint.h"
 
 
 int AES_init(

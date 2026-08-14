@@ -107,7 +107,7 @@ function buildTarget() {
         flags="--verbose $flags"
     fi
     
-    gcc -o ${dir}/FShare $flags $dpf $epf -L/usr/lib -lcrypto src/fshare.c src/client.c src/server.c shared/collections/*.c shared/crypto/linux/*.c shared/files/Files.c shared/files/FilesL.c shared/net/sock.c shared/net/linSock.c src/FsHeader.c -Ishared
+    gcc -o ${dir}/FShare $flags $dpf $epf -L/usr/lib -lcrypto src/fshare.c src/client.c src/server.c src/collections/*.c src/crypto/linux/*.c src/files/Files.c src/files/FilesL.c src/net/sock.c src/net/linSock.c src/FsHeader.c
 
     return $?
 }

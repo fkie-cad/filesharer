@@ -1,7 +1,7 @@
 #ifndef SHARED_CRYPTO_H
 #define SHARED_CRYPTO_H
 
-#include "env.h"
+#include "../helper/env.h"
 
 #ifdef _WIN32
 #include "windows/AESCNG.h"

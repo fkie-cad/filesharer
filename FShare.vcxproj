@@ -73,7 +73,7 @@
       <EnablePreFAST>true</EnablePreFAST>
       <TreatWarningAsError>false</TreatWarningAsError>
       <WarningLevel>Level4</WarningLevel>
-      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);shared\;</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);</AdditionalIncludeDirectories>
       <ExceptionHandling>
       </ExceptionHandling>
       <PrecompiledHeader>
@@ -89,10 +89,10 @@
       <AdditionalOptions>/GS %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <ResourceCompile>
-      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);shared\;</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);</AdditionalIncludeDirectories>
     </ResourceCompile>
     <Midl>
-      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);shared\;</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);</AdditionalIncludeDirectories>
     </Midl>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
@@ -140,15 +140,15 @@
     <ClCompile Include="src\client.c" />
     <ClCompile Include="src\server.c" />
     <ClCompile Include="src\FsHeader.c" />
-    <ClCompile Include="shared\collections\Fifo.c" />
-    <ClCompile Include="shared\crypto\windows\AESCNG.c" />
-    <ClCompile Include="shared\crypto\windows\crypto.c" />
-    <ClCompile Include="shared\crypto\windows\HasherCNG.c" />
-    <ClCompile Include="shared\crypto\windows\RSACNG.c" />
-    <ClCompile Include="shared\files\Files.c" />
-    <ClCompile Include="shared\files\FilesW.c" />
-    <ClCompile Include="shared\net\winSock.c" />
-    <ClCompile Include="shared\net\sock.c" />
+    <ClCompile Include="src\collections\Fifo.c" />
+    <ClCompile Include="src\crypto\windows\AESCNG.c" />
+    <ClCompile Include="src\crypto\windows\crypto.c" />
+    <ClCompile Include="src\crypto\windows\HasherCNG.c" />
+    <ClCompile Include="src\crypto\windows\RSACNG.c" />
+    <ClCompile Include="src\files\Files.c" />
+    <ClCompile Include="src\files\FilesW.c" />
+    <ClCompile Include="src\net\winSock.c" />
+    <ClCompile Include="src\net\sock.c" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <Target Name="DisplayMessages" AfterTargets="Build">

@@ -8,8 +8,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "../../winDefs.h"
-#include "../../print.h"
+#include "../../helper/winDefs.h"
+#include "../../helper/print.h"
 
 
 #ifdef RING3

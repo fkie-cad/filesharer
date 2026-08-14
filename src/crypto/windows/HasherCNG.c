@@ -6,8 +6,8 @@
 
 #include "HasherCNG.h"
 #include "../../files/Files.h"
-#include "../../winDefs.h"
-#include "../../print.h"
+#include "../../helper/winDefs.h"
+#include "../../helper/print.h"
 
 
 #define BUFFER_SIZE (0x1000)

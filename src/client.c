@@ -1,4 +1,4 @@
-#include "env.h"
+#include "helper/env.h"
 
 #if defined(_WIN32)
     #include "warnings.h"
@@ -18,8 +18,8 @@
 
 
 
-#include "types.h"
-#include "../shared/print.h"
+#include "helper/types.h"
+#include "helper/print.h"
 #if defined(_WIN32)
 #include "files/filesW.h"
 #include "crypto/windows/HasherCNG.h"

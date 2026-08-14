@@ -9,7 +9,7 @@
 #include <openssl/decoder.h>
 //#include <openssl/encoder.h>
 
-#include "../../print.h"
+#include "../../helper/print.h"
 
 #define INPUT_TYPE "PEM"
 #define KEY_TYPE "RSA"

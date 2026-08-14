@@ -1,13 +1,13 @@
 #ifndef SHARED_FS_HEADER_H
 #define SHARED_FS_HEADER_H
 
-#include "env.h"
+#include "helper/env.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
 
-#include "types.h"
+#include "helper/types.h"
 #include "values.h"
 #if defined(_WIN32)
 #include "crypto/windows/HasherCNG.h"
