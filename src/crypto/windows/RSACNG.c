@@ -8,7 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "../../helper/winDefs.h"
+#include "../../inc/winDefs.h"
 #include "../../helper/print.h"
 
 

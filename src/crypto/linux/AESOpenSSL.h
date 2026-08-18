@@ -10,8 +10,12 @@
 #define AES_STD_BLOCK_SIZE (0x10)
 #define AES_IV_SIZE AES_STD_BLOCK_SIZE
 
+#define AES_GCM_NONCE_SIZE (0xC)
+#define AES_GCM_TAG_SIZE (0x10)
+#define AES_GCM_PREFIX_SIZE (AES_GCM_NONCE_SIZE + AES_GCM_TAG_SIZE)  // 0x1C
+
 // only valid for cbc
-#define GET_ENC_AES_SIZE(__ds__) ( __ds__ + ( AES_STD_BLOCK_SIZE - ( __ds__ % AES_STD_BLOCK_SIZE ) ) )
+#define GET_ENC_AES_CBC_SIZE(__ds__) ( __ds__ + ( AES_STD_BLOCK_SIZE - ( __ds__ % AES_STD_BLOCK_SIZE ) ) )
 
 typedef const EVP_CIPHER * (*BLOCK_CIPHER)();
 
@@ -53,7 +57,7 @@ int AES_generateKey(
  * Encrypt buffer.
  * Allocates enrypted buffer. Be sure to free it afterwards.
  */
-int AES_encrypt(
+int AES_cbc_encrypt(
     PAES_CTXT ctxt,
     uint8_t* plain,
     uint32_t plain_ln,
@@ -67,7 +71,7 @@ int AES_encrypt(
  * Decrypt buffer.
  * Allocates plain buffer. Be sure to free it afterwards.
  */
-int AES_decrypt(
+int AES_cbc_decrypt(
     PAES_CTXT ctxt,
     uint8_t* encrypted,
     uint32_t encrypted_ln,
@@ -75,6 +79,42 @@ int AES_decrypt(
     uint32_t* plain_ln,
     uint8_t* iv,
     uint32_t iv_ln
+);
+
+/**
+ * Encrypt buffer.
+ * Allocates encrypted buffer. Be sure to free it afterwards.
+ */
+int AES_gcm_encrypt(
+    PAES_CTXT ctxt,
+    uint8_t* plaintext, 
+    uint32_t plaintext_ln,
+    uint8_t* nonce, 
+    uint32_t nonce_ln, // 12
+    uint8_t* ciphertext,  // out
+    uint32_t* ciphertext_ln,  // out
+    uint8_t* tag, // out
+    uint32_t tag_ln, // 16
+    uint8_t* aad, 
+    uint32_t aad_ln
+);
+
+/**
+ * Decrypt buffer.
+ * Allocates plain buffer. Be sure to free it afterwards.
+ */
+int AES_gcm_decrypt(
+    PAES_CTXT ctxt,
+    uint8_t* ciphertext, 
+    uint32_t ciphertext_ln,
+    uint8_t* nonce,
+    uint32_t nonce_ln,
+    uint8_t* tag,
+    uint32_t tag_ln,
+    uint8_t* plaintext, // out
+    uint32_t* plaintext_ln, // out
+    uint8_t* aad, 
+    uint32_t aad_ln
 );
 
 /**

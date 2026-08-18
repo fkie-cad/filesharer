@@ -79,7 +79,9 @@ int writeBlockToFile(
     SOCKET ClientSocket,
     uint8_t* file_buffer,
     uint32_t* buffer_size,
-    FILE* fp
+    FILE* fp,
+    uint32_t part_index, 
+    uint32_t part_count
 );
 
 int sendAnswer(
@@ -103,6 +105,7 @@ int handleData(
     uint32_t *block_bytes_received,
     size_t *file_bytes_received,
     uint8_t **file_buffer,
+    uint32_t *file_buffer_ln,
     FILE** fp,
     uint8_t *hash
 );
@@ -127,6 +130,7 @@ int runServer(
     uint16_t flags
 )
 {
+    FEnter();
     bool s = 0;
 
     char *rec_dir = NULL;
@@ -209,6 +213,7 @@ int runServer(
 
 clean:
 
+    FLeave();
     return s;
 }
 
@@ -230,6 +235,7 @@ int handleConnection(SOCKET ListenSocket, char* rec_dir, uint16_t flags)
     int s = 0;
 
     uint8_t *file_buffer = NULL;
+    uint32_t file_buffer_ln = 0;
     FILE* fp = NULL;
     
     
@@ -280,6 +286,7 @@ int handleConnection(SOCKET ListenSocket, char* rec_dir, uint16_t flags)
                     &block_bytes_received,
                     &file_bytes_received,
                     &file_buffer,
+                    &file_buffer_ln,
                     &fp,
                     hash
                 );
@@ -341,6 +348,7 @@ int handleData(
     uint32_t *block_bytes_received,
     size_t *file_bytes_received,
     uint8_t **file_buffer,
+    uint32_t *file_buffer_ln,
     FILE** fp,
     uint8_t *hash
 )
@@ -353,7 +361,6 @@ int handleData(
     //int le;
     int errsv;
 
-    uint8_t* iv_ptr = NULL;
     uint8_t* data_ptr = NULL;
     uint32_t data_size = 0;
 
@@ -402,7 +409,7 @@ int handleData(
 
 #ifdef DEBUG_PRINT
         DPrint("key header:\n");
-        printFsKeyHeader(key_header, " - ");
+        printFsKeyHeader(key_header, "  ");
 #endif
 
         // generate key out of secret
@@ -416,7 +423,6 @@ int handleData(
         }
 
         // send header-received answer
-        // TODO: send priv.key encrypted/signed sha256 of header as a signature
         errsv = sendAnswer(1, FS_PACKET_SUCCESS, bytes_received, ClientSocket, is_encrypted);
         if ( errsv != 0 )
         {
@@ -438,16 +444,34 @@ int handleData(
             DPrint("encrypted file header\n");
             DPrintBytes(gBuffer, result);
 
-            iv_ptr = gBuffer;
-            data_ptr = &gBuffer[AES_IV_SIZE];
-            data_size = result - AES_IV_SIZE;
+            if ( result < AES_GCM_PREFIX_SIZE )
+            {
+                EPrintP("\nFile header too short for GCM prefix! (0x%x)\n", (uint32_t)result);
+                sendAnswer(4, FS_ERROR_WRONG_HEADER_SIZE, 0, ClientSocket, is_encrypted);
+                goto clean;
+            }
 
-            buffer_size = BUFFER_SIZE - AES_IV_SIZE;
-            buffer_ptr = (uint8_t*)gBuffer;
-            s = decryptData(data_ptr, data_size, &data_ptr, &buffer_size, iv_ptr, AES_IV_SIZE);
+            uint8_t* nonce_ptr = gBuffer; // [0:11]
+            uint8_t* tag_ptr = &gBuffer[AES_GCM_NONCE_SIZE]; // [12:27]
+            data_ptr = &gBuffer[AES_GCM_PREFIX_SIZE]; // [28:]
+            data_size = result - AES_GCM_PREFIX_SIZE;
+            buffer_size = BUFFER_SIZE - AES_GCM_PREFIX_SIZE;
+
+            s = decryptData(
+                data_ptr, 
+                data_size, 
+                &data_ptr, 
+                &buffer_size,
+                nonce_ptr, 
+                AES_GCM_NONCE_SIZE, 
+                tag_ptr, 
+                AES_GCM_TAG_SIZE,
+                NULL,
+                0
+            );
             if ( s != 0 )
             {
-                EPrintP("\nEncrypting file header failed! (0x%x)\n", s);
+                EPrintP("\nDecrypting file header failed! (0x%x)\n", s);
                 sendAnswer(4, FS_ERROR_DECRYPT_FILE_HEADER, 0, ClientSocket, is_encrypted);
                 goto clean;
             }
@@ -468,7 +492,7 @@ int handleData(
             sendAnswer(4, FS_ERROR_WRONG_HEADER_SIZE, 0, ClientSocket, is_encrypted);
             goto clean;
         }
-        printFsFileHeader(file_header, " - ");
+        printFsFileHeader(file_header, "  ");
 
         if ( file_header->type != FS_TYPE_FILE_HEADER )
         {
@@ -488,7 +512,7 @@ int handleData(
         if ( s != 0 )
             goto clean;
 
-        printf(" - file_path: %s\n", file_path);
+        printf("  file_path: %s\n", file_path);
         
         if ( is_encrypted )
             *data_full_size = ( file_header->parts_count * (size_t)file_header->parts_block_size ) + file_header->parts_rest;
@@ -500,15 +524,23 @@ int handleData(
         buffer_size = ( file_header->parts_count > 0 ) 
                     ? file_header->parts_block_size 
                     : file_header->parts_rest;
+        if ( !buffer_size )
+        {
+            EPrintP("Nothing to malloc, invalid size! (0x%x)\n", -1);
+            sendAnswer(4, FS_ERROR_INVALID_SIZE, 0, ClientSocket, is_encrypted);
+            s = -1;
+            goto clean;
+        }
         *file_buffer = (uint8_t*)malloc(buffer_size);
         if ( !(*file_buffer) )
         {
-            EPrintP("malloc file buffer failed! (0x%x)\n", getLastError());
+            EPrintP("Malloc file buffer failed! (0x%x)\n", -1);
             sendAnswer(4, FS_ERROR_ALLOC_FILE_BUFFER, 0, ClientSocket, is_encrypted);
             s = -1;
             goto clean;
         }
-        DPrint(" - buffer of 0x%x bytes allocated.\n", buffer_size);
+        DPrint("  buffer of 0x%x bytes allocated.\n", buffer_size);
+        *file_buffer_ln = buffer_size;
         
         // create file
         errno = 0;
@@ -521,7 +553,7 @@ int handleData(
             s = -1;
             goto clean;
         }
-        DPrint(" - file created\n");
+        DPrint("  file created\n");
 
         // send header-received answer
         errsv = sendAnswer(1, FS_PACKET_SUCCESS, bytes_received, ClientSocket, is_encrypted);
@@ -544,7 +576,13 @@ int handleData(
             s = -1;
             goto clean;
         }
-        
+        if ( *block_bytes_received + bytes_received > *file_buffer_ln )
+        {
+            EPrintP("Block overflow: 0x%x + 0x%x > 0x%x!\n", *block_bytes_received, bytes_received, *file_buffer_ln);
+            sendAnswer(4, FS_ERROR_INVALID_SIZE, 0, ClientSocket, is_encrypted);
+            s = -1;
+            goto clean;
+        }
         DPrint("copy bytes into file buffer\n");
         memcpy(&(*file_buffer)[*block_bytes_received], gBuffer, bytes_received);
         
@@ -558,9 +596,10 @@ int handleData(
         // writing block 
         if ( *nrBlocks > 0 && *block_bytes_received == file_header->parts_block_size )
         {
-            DPrint("Writing block 0x%x\n", file_header->parts_count - (*nrBlocks));
+            uint32_t part_index = file_header->parts_count - (*nrBlocks);
+            DPrint("Writing block 0x%x\n", part_index);
             buffer_size = (uint32_t)file_header->parts_block_size;
-            s = writeBlockToFile(is_encrypted, ClientSocket, *file_buffer, &buffer_size, *fp);
+            s = writeBlockToFile(is_encrypted, ClientSocket, *file_buffer, &buffer_size, *fp, part_index, file_header->parts_count);
             if ( s != 0 )
                 goto clean;
             
@@ -569,24 +608,27 @@ int handleData(
             DPrint("\n");
             DPrint("File block received successfully\n");
             
-            memset(*file_buffer, 0, file_header->parts_block_size);
+            memset(*file_buffer, 0, *file_buffer_ln);
             *block_bytes_received = 0;
 
             DPrint("Awaiting next block\n");
         }
 
         // writing rest 
-        if ( *nrBlocks == 0 && *block_bytes_received == file_header->parts_rest )
+        if ( *nrBlocks == 0 
+            && file_header->parts_rest != 0
+            && *block_bytes_received == file_header->parts_rest )
         {
             DPrint("Writing rest\n");
+            uint32_t part_index = file_header->parts_count - (*nrBlocks);
             buffer_size = (uint32_t)file_header->parts_rest;
-            s = writeBlockToFile(is_encrypted, ClientSocket, *file_buffer, &buffer_size, *fp);
+            s = writeBlockToFile(is_encrypted, ClientSocket, *file_buffer, &buffer_size, *fp, part_index, file_header->parts_count);
             if ( s != 0 )
                 goto clean;
 
             DPrint("File rest received successfully\n");
             
-            memset(*file_buffer, 0, file_header->parts_rest);
+            memset(*file_buffer, 0, *file_buffer_ln);
             *block_bytes_received = 0;
         }
 
@@ -619,9 +661,9 @@ int handleData(
             if ( file_header->hash_ln > 0 )
             {
                 if ( checkHash(file_path, file_header->hash) )
-                    printf(" - Checking hash: correct.\n");
+                    printf("  Checking hash: correct.\n");
                 else
-                    printf(" - Checking hash: ERROR!\n");
+                    printf("  Checking hash: ERROR!\n");
             }
 
             *data_state = (is_encrypted) ? DATA_STATE_KEY_HEADER : DATA_STATE_FILE_HEADER;
@@ -657,8 +699,10 @@ int sendAnswer(uint8_t state, uint32_t code, size_t info, SOCKET sock, bool is_e
     sendlen_t send_size;
     int s = 0;
 
-    size_t answer_offset = ( is_encrypted ) ? AES_IV_SIZE : 0;
+    size_t answer_offset = ( is_encrypted ) ? AES_GCM_PREFIX_SIZE : 0;
     uint8_t* answer_ptr = &gBuffer[answer_offset];
+    uint8_t* tag_ptr = ( is_encrypted ) ? &gBuffer[AES_GCM_NONCE_SIZE] : NULL;
+    //size_t rest_size = BUFFER_SIZE - AES_GCM_PREFIX_SIZE;
 
     FsAnswer a = { .state = state, .code = code, .info = info };
     uint32_t answer_size = (uint32_t)saveFsAnswer(answer_ptr, &a);
@@ -673,36 +717,40 @@ int sendAnswer(uint8_t state, uint32_t code, size_t info, SOCKET sock, bool is_e
     
     if ( is_encrypted )
     {
-        uint8_t iv[AES_IV_SIZE];
-        s = generateIV(iv, AES_IV_SIZE);
+        uint8_t nonce[AES_GCM_NONCE_SIZE];
+        s = generateNonce(nonce, AES_GCM_NONCE_SIZE);
         if ( s != 0 )
         {
-            EPrintP("Generating IV failed! (0x%x)\n", s);
+            EPrintP("Generating Nonce failed! (0x%x)\n", s);
             goto clean;
         }
-        // prefix data with iv
-        memcpy(gBuffer, iv, AES_IV_SIZE);
-        data_buffer_size -= AES_IV_SIZE;
-        DPrint("  iv: %p\n", gBuffer);
-        DPrintBytes(gBuffer, AES_IV_SIZE);
+        // prefix with nonce [0:11]
+        memcpy(gBuffer, nonce, AES_GCM_NONCE_SIZE);
+        data_buffer_size -= AES_GCM_PREFIX_SIZE;
+        DPrint("  nonce: %p\n", (void*)nonce);
+        DPrintBytes(gBuffer, AES_GCM_NONCE_SIZE);
 
         s = encryptData(
             answer_ptr, 
             answer_size, 
             &answer_ptr, 
             &data_buffer_size, 
-            iv, 
-            AES_IV_SIZE
+            nonce, 
+            AES_GCM_NONCE_SIZE,
+            tag_ptr,
+            AES_GCM_TAG_SIZE,
+            NULL,
+            0
         );
         if ( s != 0 )
         {
-            EPrintP("\nEncrypting file header failed! (0x%x)\n", s);
+            EPrintP("\nEncrypting answer failed! (0x%x)\n", s);
             goto clean;
         }
         DPrint("  encrypted answer:\n");
         DPrintBytes(answer_ptr, data_buffer_size);
 
-        send_size = AES_IV_SIZE + data_buffer_size;
+        send_size = AES_GCM_PREFIX_SIZE + data_buffer_size;
     }
     else
     {
@@ -757,7 +805,7 @@ bool checkHash(char* path, uint8_t* f_hash)
         return false;
     }
     printf("\r");
-    printHash(hash, SHA256_BYTES_LN, " - hash: ", "\n");
+    printHash(hash, SHA256_BYTES_LN, "  hash: ", "\n");
 
     return memcmp(hash, f_hash, SHA256_BYTES_LN) == 0;
 }
@@ -909,7 +957,9 @@ int writeBlockToFile(
     SOCKET ClientSocket,
     uint8_t* file_buffer,
     uint32_t* buffer_size,
-    FILE* fp
+    FILE* fp,
+    uint32_t part_index, 
+    uint32_t part_count
 )
 {
     int s = 0;
@@ -917,11 +967,7 @@ int writeBlockToFile(
     //uint8_t* buffer_ptr = NULL;
     size_t bytes_written;
 
-    uint8_t iv[AES_IV_SIZE];
-
-    uint8_t* iv_ptr = ( is_encrypted ) ? file_buffer : NULL;
-    size_t data_offset = ( is_encrypted ) ? AES_IV_SIZE : 0;
-    uint8_t* data_ptr = &file_buffer[data_offset];
+    uint8_t* data_ptr = file_buffer; // reassigned to [28:] in the encrypted branch
     uint32_t data_size = 0;
     
     DPrint("writeBlockToFile\n");
@@ -929,15 +975,28 @@ int writeBlockToFile(
     // decrypt block buffer
     if ( is_encrypted )
     {
-        memcpy(iv, iv_ptr, AES_IV_SIZE);
-        DPrint("iv:\n");
-        DPrintBytes(iv, AES_IV_SIZE);
-        
-        data_size = *buffer_size - AES_IV_SIZE;
-        DPrint("data:\n");
-        DPrintBytes(data_ptr, data_size);
+        FsAad aad = { 
+            .part_index = part_index,
+            .part_count = part_count
+        };
 
-        s = decryptData(data_ptr, data_size, &data_ptr, buffer_size, iv, AES_IV_SIZE);
+        uint8_t* nonce_ptr = file_buffer; // [0:11]
+        uint8_t* tag_ptr = &file_buffer[AES_GCM_NONCE_SIZE]; // [12:27]
+        data_ptr = &file_buffer[AES_GCM_PREFIX_SIZE]; // [28:]
+        data_size = *buffer_size - AES_GCM_PREFIX_SIZE;
+
+        s = decryptData(
+            data_ptr, 
+            data_size,
+            &data_ptr, 
+            buffer_size,
+            nonce_ptr, 
+            AES_GCM_NONCE_SIZE,
+            tag_ptr,
+            AES_GCM_TAG_SIZE,
+            &aad,
+            FS_AAD_SIZE
+        );
         if ( s != 0 )
         {
             EPrintP("\nDecrypting file data failed! (0x%x)\n", s);

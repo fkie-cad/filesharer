@@ -8,8 +8,8 @@ Compiles and runs under
 
 
 ## Version
-1.5.0  
-Last changed: 24.06.2026
+1.6.0  
+Last changed: 18.08.2026
 
 
 ## Requirements
@@ -122,7 +122,7 @@ The upper limit comes due to the MS BCrypt API limit, that expects a ULONG (32-b
 
 
 ## Encryption
-Encryption is done by RSA (OAEP padding) and AES256 in CBC mode.
+Encryption is done by RSA (OAEP padding) and AES256 in GCM mode.
 An AES secret is randomly created for each file.
 The AES secret is encrypted with the public RSA key and sent to the server.
 Then the file header and data is sent over encrypted with the AES key.
@@ -136,8 +136,7 @@ On Windows it has to be in `.der` format, on Linux in `.pem` Format.
 
 ## Integrity
 The file data itself is checked by its sha256 hash. 
-Integrity checks and server authentication for the headers and maybe the answers as well will be added in future versions.
-AES in GCM mode is planned.
+Further integrity is provided by AES in GCM mode using auth data to also ensure block ordering.
 
 
 ## Create keys

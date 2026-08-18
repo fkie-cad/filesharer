@@ -21,7 +21,7 @@ int AES_init(
 )
 {
     memset(ctxt, 0, sizeof(*ctxt));
-    ctxt->ctx = EVP_CIPHER_CTX_new();
+    ctxt->ctx = EVP_aes_256_gcm();
     if ( !ctxt->ctx )
     {
 #ifdef ERROR_PRINT
@@ -87,7 +87,7 @@ int AES_encrypt(
 {
     int status = 0;
     int len = 0;
-    uint32_t req_size = GET_ENC_AES_SIZE(plain_ln);
+    uint32_t req_size = GET_ENC_AES_CBC_SIZE(plain_ln);
 
     if ( ctxt->key_ln != (uint32_t)EVP_CIPHER_key_length((*ctxt->block_cipher)()) )
     {
@@ -281,6 +281,206 @@ clean:
     if ( status == 1 )
         status = 0;
     return (int)status;
+}
+
+// returns 0 on success; 
+// writes ciphertext (== plaintext_ln bytes) and 16-byte tag
+int AES_gcm_encrypt(
+    PAES_CTXT ctxt,
+    uint8_t* plaintext, 
+    uint32_t plaintext_ln,
+    uint8_t* nonce, 
+    uint32_t nonce_ln, // 12
+    uint8_t** ciphertext,  // out
+    uint32_t* ciphertext_ln,  // out
+    uint8_t* tag, // out
+    uint32_t tag_ln, // 16
+    uint8_t* aad, 
+    uint32_t aad_ln
+)
+{
+    int status = 0;
+    int len;
+    int ct_len;
+
+    status = EVP_EncryptInit_ex(ctxt->ctx, EVP_aes_256_gcm(), NULL, NULL, NULL); 
+    if ( status != 1 )
+    {
+#ifdef ERROR_PRINT
+        printf("ERROR (0x%lx): EVP_EncryptInit_ex failed.\n", ERR_get_error());
+#endif
+        status = -2;
+        goto clean;
+    }
+
+    status = EVP_CIPHER_CTX_ctrl(ctxt->ctx, EVP_CTRL_GCM_SET_IVLEN, nonce_ln, NULL);
+    if ( status != 1 )
+    {
+#ifdef ERROR_PRINT
+        printf("ERROR (0x%lx): EVP_CIPHER_CTX_ctrl failed.\n", ERR_get_error());
+#endif
+        status = -2;
+        goto clean;
+    }
+
+    status = EVP_EncryptInit_ex(ctxt->ctx, NULL, NULL, ctxt->key, nonce);
+    if ( status != 1 )
+    {
+#ifdef ERROR_PRINT
+        printf("ERROR (0x%lx): EVP_EncryptInit_ex failed.\n", ERR_get_error());
+#endif
+        status = -2;
+        goto clean;
+    }
+
+    if ( aad_ln )
+    {
+        status = EVP_EncryptUpdate(ctxt->ctx, NULL, &len, aad, aad_ln);
+        if ( status != 1 )
+        {
+            status = -2;
+            goto clean;
+        }
+    }
+
+    status = EVP_EncryptUpdate(ctxt->ctx, *ciphertext, &len, plaintext, plaintext_ln);
+    if ( status != 1 )
+    {
+#ifdef ERROR_PRINT
+        printf("ERROR (0x%lx): EVP_EncryptUpdate failed.\n", ERR_get_error());
+#endif
+        status = -2;
+        goto clean;
+    }
+    ct_len = len;
+    status = EVP_EncryptFinal_ex(ctxt->ctx, *ciphertext + len, &len);
+    if ( status != 1 )
+    {
+#ifdef ERROR_PRINT
+        printf("ERROR (0x%lx): EVP_EncryptFinal_ex failed.\n", ERR_get_error());
+#endif
+        status = -2;
+        goto clean;
+    }
+    ct_len += len;
+
+    status = EVP_CIPHER_CTX_ctrl(ctxt->ctx, EVP_CTRL_GCM_GET_TAG, tag_ln, tag);
+    if ( status != 1 )
+    {
+#ifdef ERROR_PRINT
+        printf("ERROR (0x%lx): EVP_CIPHER_CTX_ctrl failed.\n", ERR_get_error());
+#endif
+        status = -2;
+        goto clean;
+    }
+
+    *ciphertext_ln = ct_len;
+
+clean:
+    if ( status == 1 )
+        status = 0;
+
+    return status;
+}
+
+int AES_gcm_decrypt(
+    PAES_CTXT ctxt,
+    uint8_t* ciphertext, 
+    uint32_t ciphertext_ln,
+    uint8_t* nonce,
+    uint32_t nonce_ln,
+    uint8_t* tag,
+    uint32_t tag_ln,
+    uint8_t** plaintext, // out
+    uint32_t* plaintext_ln, // out
+    uint8_t* aad, 
+    uint32_t aad_ln
+)
+{
+    int status = 0;
+    int len;
+    int pt_len = 0;
+
+    status = EVP_DecryptInit_ex(ctxt->ctx, EVP_aes_256_gcm(), NULL, NULL, NULL);
+    if ( status != 1 )
+    {
+#ifdef ERROR_PRINT
+        printf("ERROR (0x%lx): EVP_DecryptInit_ex failed.\n", ERR_get_error());
+#endif
+        status = -2;
+        goto clean;
+    }
+
+    status = EVP_CIPHER_CTX_ctrl(ctxt->ctx, EVP_CTRL_GCM_SET_IVLEN, nonce_ln, NULL);
+    if ( status != 1 )
+    {
+#ifdef ERROR_PRINT
+        printf("ERROR (0x%lx): EVP_CIPHER_CTX_ctrl failed.\n", ERR_get_error());
+#endif
+        status = -2;
+        goto clean;
+    }
+
+    status = EVP_DecryptInit_ex(ctxt->ctx, NULL, NULL, ctxt->key, nonce);
+    if ( status != 1 )
+    {
+#ifdef ERROR_PRINT
+        printf("ERROR (0x%lx): EVP_DecryptInit_ex failed.\n", ERR_get_error());
+#endif
+        status = -2;
+        goto clean;
+    }
+
+    if ( aad_ln )
+    {
+        status = EVP_DecryptUpdate(ctxt->ctx, NULL, &len, aad, aad_ln);
+        if ( status != 1 )
+        {
+            status = -2; 
+            goto clean;
+        }
+    }
+
+    status = EVP_DecryptUpdate(ctxt->ctx, *plaintext, &len, ciphertext, ciphertext_ln);
+    if ( status != 1 )
+    {
+#ifdef ERROR_PRINT
+        printf("ERROR (0x%lx): EVP_DecryptUpdate failed.\n", ERR_get_error());
+#endif
+        status = -2;
+        goto clean;
+    }
+    pt_len += len;
+
+    status = EVP_CIPHER_CTX_ctrl(ctxt->ctx, EVP_CTRL_GCM_SET_TAG, tag_ln, tag);
+    if ( status != 1 )
+    {
+#ifdef ERROR_PRINT
+        printf("ERROR (0x%lx): EVP_CIPHER_CTX_ctrl failed.\n", ERR_get_error());
+#endif
+        status = -2;
+        goto clean;
+    }
+
+    // returns >0 only if the tag verifies. On failure, pt_out MUST be discarded.
+    status = EVP_DecryptFinal_ex(ctxt->ctx, *plaintext + len, &len);
+    if ( status <= 0 )
+    {
+#ifdef ERROR_PRINT
+        printf("ERROR (0x%lx): EVP_DecryptFinal_ex failed.\n", ERR_get_error());
+#endif
+        status = -2;
+        goto clean;
+    }
+    pt_len += len;
+
+    *plaintext_ln = pt_len;
+
+clean:
+    if ( status == 1 )
+        status = 0;
+
+    return status;
 }
 
 int AES_clean(

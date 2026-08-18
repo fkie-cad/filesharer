@@ -45,6 +45,11 @@ int generateIV(
         uint32_t iv_ln
 );
 
+int generateNonce(
+    uint8_t* nonce,
+    uint32_t nonce_ln
+);
+
 int generateRand(
         uint8_t* rand,
         uint32_t rand_ln
@@ -86,7 +91,7 @@ int decryptKey(
 /**
  * Encrypt file header or data with AES
  */
-int encryptData(
+int encryptDataCBC(
     uint8_t* plain,
     uint32_t plain_ln,
     uint8_t** encrypted,
@@ -98,7 +103,7 @@ int encryptData(
 /**
  * Decrypt file header or data with AES
  */
-int decryptData(
+int decryptDataCBC(
     uint8_t* encrypted,
     uint32_t encrypted_ln,
     uint8_t** plain,
@@ -107,12 +112,32 @@ int decryptData(
     uint32_t iv_ln
 );
 
+int encryptData(
+    uint8_t* plaintext,
+    uint32_t plaintext_ln,
+    uint8_t** ciphertext,
+    uint32_t* ciphertext_ln, // in: buffer size, out: cipher size
+    uint8_t* nonce,
+    uint32_t nonce_ln,
+    uint8_t* tag, // out
+    uint32_t tag_ln,
+    uint8_t* aad, 
+    uint32_t aad_ln
+);
+
+int decryptData(
+    uint8_t* ciphertext,
+    uint32_t ciphertext_ln,
+    uint8_t** plaintext,
+    uint32_t* plaintext_ln,
+    uint8_t* nonce,
+    uint32_t nonce_ln,
+    uint8_t* tag, // IN: verified by decrypt
+    uint32_t tag_ln,
+    uint8_t* aad, 
+    uint32_t aad_ln
+);
+
 int c_clean();
-
-
-//int rotate64Iv(
-//    uint8_t* iv, 
-//    uint32_t id
-//);
 
 #endif

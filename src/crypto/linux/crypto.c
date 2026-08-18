@@ -72,13 +72,6 @@ int init_AES()
         return -1;
     }
 
-    if ( AES_STD_BLOCK_SIZE != aes_ctxt.block_size )
-    {
-#ifdef ERROR_PRINT
-        printf("static BLOCK_SIZE != calculated block size\n");
-#endif
-        return -1;
-    }
     return s;
 }
 
@@ -96,6 +89,14 @@ int generateIV(
 )
 {
     return generateRand(iv, iv_ln);
+}
+
+int generateNonce(
+    uint8_t* nonce,
+    uint32_t nonce_ln
+)
+{
+    return generateRand(nonce, nonce_ln);
 }
 
 int generateRand(
@@ -242,7 +243,7 @@ int decryptKey(
     return 0;
 }
 
-int encryptData(
+int encryptDataCBC(
     uint8_t* plain,
     uint32_t plain_ln,
     uint8_t** encrypted,
@@ -273,7 +274,7 @@ int encryptData(
     return 0;
 }
 
-int decryptData(
+int decryptDataCBC(
     uint8_t* encrypted,
     uint32_t encrypted_ln,
     uint8_t** plain,
@@ -304,6 +305,82 @@ int decryptData(
     return 0;
 }
 
+int encryptData(
+    uint8_t* plaintext,
+    uint32_t plaintext_ln,
+    uint8_t** ciphertext,
+    uint32_t* ciphertext_ln,
+    uint8_t* nonce,
+    uint32_t nonce_ln,
+    uint8_t* tag,
+    uint32_t tag_ln,
+    uint8_t* aad, 
+    uint32_t aad_ln
+)
+{
+    ULONG out_ln = 0;
+    int s = AES_gcm_encrypt(
+        &aes_ctxt,
+        plaintext,
+        plaintext_ln,
+        nonce,
+        nonce_ln,
+        ciphertext,
+        ciphertext_ln,
+        tag,
+        tag_ln,
+        aad,
+        aad_ln
+    );
+    if ( s < 0 )
+    {
+#ifdef ERROR_PRINT
+        printf("ERROR: AES_gcm_encrypt failed (0x%x)\n", s);
+#endif
+        return s;
+    }
+
+    return 0;
+}
+
+int decryptData(
+    uint8_t* ciphertext,
+    uint32_t ciphertext_ln,
+    uint8_t** plaintext,
+    uint32_t* plaintext_ln,
+    uint8_t* nonce,
+    uint32_t nonce_ln,
+    uint8_t* tag,
+    uint32_t tag_ln,
+    uint8_t* aad, 
+    uint32_t aad_ln
+)
+{
+    ULONG out_ln = 0;
+    int s = AES_gcm_decrypt(
+        &aes_ctxt,
+        ciphertext,
+        ciphertext_ln,
+        nonce,
+        nonce_ln,
+        tag,
+        tag_ln, // verified internally
+        *plaintext, 
+        plaintext_ln,
+        aad,
+        aad_ln
+    );
+    if ( s < 0 )
+    {
+#ifdef ERROR_PRINT
+        printf("ERROR: AES_gcm_decrypt failed / tag mismatch (0x%x)\n", s);
+#endif
+        return s;
+    }
+    //*plaintext_ln = (uint32_t)out_ln;
+    return 0;
+}
+
 int c_clean()
 {
     clean_AES();
@@ -321,22 +398,4 @@ int clean_AES()
 int delete_AESKey()
 {
     return AES_deleteKey(&aes_ctxt);
-}
-
-int rotate64Iv(uint8_t* iv, uint32_t id)
-{
-    int s = 0;
-
-    uint32_t i;
-    uint8_t rot;
-
-    for ( i = 0; i < 0x10; i++ )
-    {
-        rot = id % 0x8;
-        iv[i] = rotl8(iv[i], rot);
-
-        id = id >> 0x3;
-    }
-
-    return s;
 }

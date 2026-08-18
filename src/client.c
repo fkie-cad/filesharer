@@ -71,7 +71,9 @@ int loadBlockIntoBuffer(
     uint8_t* buffer, 
     uint32_t read_size, 
     uint32_t buffer_size, 
-    bool is_encrypted
+    bool is_encrypted,
+    uint32_t part_index, 
+    uint32_t part_count
 );
 
 int sendDir(
@@ -173,8 +175,8 @@ int runClient(
             break;
         }
         cropTrailingSlash(path);
-        DPrint(" - path: %s\n", path);
-        DPrint(" - base_name: %s\n", base_name);
+        DPrint("  path: %s\n", path);
+        DPrint("  base_name: %s\n", base_name);
 
         if ( fileExists(path) )
             sendFile(path, base_name, 0, 0, sock, flags);
@@ -228,10 +230,11 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
     uint32_t sb_offset;
 
     uint8_t hash[SHA256_BYTES_LN];
-    uint8_t iv[AES_IV_SIZE];
+    uint8_t nonce[AES_GCM_NONCE_SIZE];
 
     uint32_t gBuffer_file_header_offset = 0;
     uint8_t* gBuffer_file_header_ptr = NULL;
+    uint8_t* gBuffer_tag_ptr = NULL;
     uint32_t gBuffer_rest_size = BUFFER_SIZE;
 
     printf("send: %s\n", file_path);
@@ -287,7 +290,7 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
 
 #ifdef DEBUG_PRINT
         DPrint("key header:\n");
-        printFsKeyHeader(&key_header, " - ");
+        printFsKeyHeader(&key_header, "  ");
 #endif
 
         buffer_size = BUFFER_SIZE;
@@ -329,14 +332,15 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
     
     if ( is_encrypted )
     {
-        enc_data_max_size = enc_block_buffer_size - AES_STD_BLOCK_SIZE - AES_IV_SIZE; // -AES_STD_BLOCK_SIZE for padding
+        enc_data_max_size = enc_block_buffer_size - AES_GCM_PREFIX_SIZE; // nonce + tag
         enc_parts = (uint32_t)(file_header.file_size / enc_data_max_size);
         enc_rest = (uint32_t)(file_header.file_size % enc_data_max_size);
-        enc_file_size = ( enc_parts * (size_t)enc_block_buffer_size ) + GET_ENC_AES_SIZE(enc_rest) + AES_IV_SIZE;
+        enc_file_size = ( enc_parts * (size_t)enc_block_buffer_size ) + ( enc_rest ? AES_GCM_PREFIX_SIZE + enc_rest : 0 );
 
-        gBuffer_file_header_offset = AES_IV_SIZE;
+        gBuffer_file_header_offset = AES_GCM_PREFIX_SIZE;
         gBuffer_file_header_ptr = &gBuffer[gBuffer_file_header_offset];
-        gBuffer_rest_size -= AES_IV_SIZE;
+        gBuffer_tag_ptr = &gBuffer[AES_GCM_NONCE_SIZE]; // [12:27]
+        gBuffer_rest_size -= AES_GCM_PREFIX_SIZE;
     }
     else
     {
@@ -366,19 +370,19 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
         //
         // generate iv for file header
 
-        s = generateIV(iv, AES_IV_SIZE);
+        s = generateNonce(nonce, AES_GCM_NONCE_SIZE);
         if ( s != 0 )
         {
-            EPrintP("Generating IV failed! (0x%x)\n", s);
+            EPrintP("Generating Nonce failed! (0x%x)\n", s);
             goto exit;
         }
-        // prefix data with iv
-        memcpy(gBuffer, iv, AES_IV_SIZE);
+        // prefix data with nonce [0:11] (tag goes to [12:27])
+        memcpy(gBuffer, nonce, AES_GCM_NONCE_SIZE);
     }
     // fill file header
     file_header.parts_block_size = enc_block_buffer_size;
     file_header.parts_count = enc_parts;
-    file_header.parts_rest = ( is_encrypted ) ? GET_ENC_AES_SIZE(enc_rest) + AES_IV_SIZE : enc_rest;
+    file_header.parts_rest = ( is_encrypted ) ? ( enc_rest ? AES_GCM_PREFIX_SIZE + enc_rest : 0 ) : enc_rest;
     file_header.hash_ln = (flags&FLAG_CHECK_FILE_HASH) ? SHA256_BYTES_LN : 0;
     file_header.hash = (flags&FLAG_CHECK_FILE_HASH) ? hash : NULL;
     file_header.base_name_ln = (uint16_t)strlen(base_name);
@@ -387,7 +391,7 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
     file_header.base_name = (char*)base_name;
     header_size = (uint32_t)saveFsFileHeader(gBuffer_file_header_ptr, gBuffer_rest_size, &file_header);
     printf("header (0x%x):                \n", header_size);
-    printFsFileHeader(&file_header, " - ");
+    printFsFileHeader(&file_header, "  ");
     
     // encrypt file header
     if ( is_encrypted )
@@ -396,14 +400,17 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
         DPrintMemCol8(gBuffer_file_header_ptr, header_size, 0);
 
         buffer_size = gBuffer_rest_size;
-        //buffer_ptr = gBuffer_file_header_ptr;
         s = encryptData(
             gBuffer_file_header_ptr, 
             header_size, 
             &gBuffer_file_header_ptr, 
             (uint32_t*)&buffer_size, 
-            iv, 
-            AES_IV_SIZE
+            nonce, 
+            AES_GCM_NONCE_SIZE,
+            gBuffer_tag_ptr,
+            AES_GCM_TAG_SIZE,
+            NULL,
+            0
         );
         if ( s != 0 )
         {
@@ -412,7 +419,7 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
         }
         DPrint("encrypted file header (0x%zx)\n", buffer_size);
         DPrintMemCol8(gBuffer_file_header_ptr, (uint32_t)buffer_size, 0);
-        send_size = AES_IV_SIZE + buffer_size;
+        send_size = AES_GCM_PREFIX_SIZE + buffer_size;
     }
     else
     {
@@ -449,7 +456,7 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
     // create file buffer
     buffer_size = (file_header.file_size > enc_data_max_size) 
                     ? enc_block_buffer_size 
-                    : GET_ENC_AES_SIZE(file_header.file_size) + AES_IV_SIZE;
+                    : ( is_encrypted ? AES_GCM_PREFIX_SIZE : 0 ) + (uint32_t)file_header.file_size;
     file_buffer = (uint8_t*)malloc(buffer_size);
     if ( file_buffer == NULL )
     {
@@ -484,7 +491,7 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
         DPrint("block: 0x%x\n", enc_part_i);
         DPrint("file_offset: 0x%zx\n", file_offset);
         
-        s = loadBlockIntoBuffer(file, file_offset, file_buffer, enc_data_max_size, (uint32_t)buffer_size, is_encrypted);
+        s = loadBlockIntoBuffer(file, file_offset, file_buffer, enc_data_max_size, (uint32_t)buffer_size, is_encrypted, enc_part_i, enc_parts);
         if ( s != 0 )
         {
             s = -3;
@@ -529,14 +536,14 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
         DPrint("rest\n");
         DPrint("file_offset: 0x%zx\n", file_offset);
         
-        s = loadBlockIntoBuffer(file, file_offset, file_buffer, enc_rest, (uint32_t)buffer_size, is_encrypted);
+        s = loadBlockIntoBuffer(file, file_offset, file_buffer, enc_rest, (uint32_t)buffer_size, is_encrypted, enc_part_i, enc_parts);
         if ( s != 0 )
         {
             goto exit;
         }
         
         if ( is_encrypted )
-            enc_rest = GET_ENC_AES_SIZE(enc_rest) + AES_IV_SIZE;
+            enc_rest = AES_GCM_PREFIX_SIZE + enc_rest; // nonce + tag + data
         
         // send encrypted block in network chunks of BUFFER_SIZE
         send_parts_count = (uint32_t)(enc_rest / BUFFER_SIZE);
@@ -624,24 +631,40 @@ int sendBytes(SOCKET sock, uint8_t* buffer, size_t* data_bytes_sent, uint32_t by
     return 0;
 }
 
-int loadBlockIntoBuffer(FILE* file, size_t offset, uint8_t* buffer, uint32_t read_size, uint32_t buffer_size, bool is_encrypted)
+int loadBlockIntoBuffer(
+    FILE* file, 
+    size_t offset, 
+    uint8_t* buffer, 
+    uint32_t read_size, 
+    uint32_t buffer_size, 
+    bool is_encrypted,
+    uint32_t part_index, 
+    uint32_t part_count
+)
 {
     FEnter();
+
     int errsv;
     size_t bytes_read;
     int s = 0;
-    uint8_t iv[AES_IV_SIZE];
 
-    size_t data_offset = (is_encrypted) ? AES_IV_SIZE : 0;
-    uint8_t* data_ptr = (is_encrypted) ? &buffer[data_offset] : buffer;
-    uint32_t buffer_rest_size = (is_encrypted) ? buffer_size - AES_IV_SIZE : buffer_size;
+    uint8_t nonce[AES_GCM_NONCE_SIZE];
     
+    size_t data_offset = (is_encrypted) ? AES_GCM_PREFIX_SIZE  : 0;
+    uint8_t* nonce_ptr = buffer; // [0:11]
+    uint8_t* tag_ptr = &buffer[AES_GCM_NONCE_SIZE]; // [12:27]
+    uint8_t* data_ptr = &buffer[data_offset]; // [28:]
+    uint32_t buffer_rest_size = (is_encrypted) ? buffer_size - AES_GCM_PREFIX_SIZE : buffer_size;
+
     DPrint("file: %p\n", (void*)file);
     DPrint("offset: 0x%zx\n", offset);
     DPrint("buffer: %p\n", buffer);
     DPrint("read_size: 0x%x\n", read_size);
     DPrint("buffer_size: 0x%x\n", buffer_size);
     DPrint("is_encrypted: 0x%x\n", is_encrypted);
+    DPrint("nonce_ptr: %p\n", (void*)nonce_ptr);
+    DPrint("tag_ptr: %p\n", (void*)tag_ptr);
+    DPrint("data_ptr: %p\n", (void*)data_ptr);
     DPrint("buffer_rest_size: 0x%x\n", buffer_rest_size);
 
     memset(buffer, 0, buffer_size);
@@ -662,17 +685,22 @@ int loadBlockIntoBuffer(FILE* file, size_t offset, uint8_t* buffer, uint32_t rea
     // encrypt data block
     if ( is_encrypted )
     {
-        s = generateIV(iv, AES_IV_SIZE);
+        FsAad aad = { 
+            .part_index = part_index,
+            .part_count = part_count
+        };
+
+        s = generateNonce(nonce, AES_GCM_NONCE_SIZE);
         if ( s != 0 )
         {
-            EPrintP("Generating IV failed! (0x%x)\n", s);
+            EPrintP("Generating Nonce failed! (0x%x)\n", s);
             goto clean;
         }
-        // prefix data with iv
-        memcpy(buffer, iv, AES_IV_SIZE);
+        // prefix data with nonce
+        memcpy(nonce_ptr, nonce, AES_GCM_NONCE_SIZE);
 
-        DPrint("iv: %p\n", buffer);
-        DPrintBytes(iv, AES_IV_SIZE);
+        DPrint("nonce: %p\n", (void*)nonce_ptr);
+        DPrintBytes(nonce, AES_GCM_NONCE_SIZE);
 
         DPrint("data: %p\n", data_ptr);
         DPrintBytes(data_ptr, read_size);
@@ -682,9 +710,13 @@ int loadBlockIntoBuffer(FILE* file, size_t offset, uint8_t* buffer, uint32_t rea
             (uint32_t)read_size, 
             &data_ptr, 
             &buffer_rest_size, 
-            iv, 
-            AES_IV_SIZE
-        );
+            nonce, 
+            AES_GCM_NONCE_SIZE,
+            tag_ptr, 
+            AES_GCM_TAG_SIZE,
+            (uint8_t*)&aad,
+            FS_AAD_SIZE
+        ); 
         if ( s != 0 )
         {
             EPrintP("\nEncrypting file data failed! (0x%x)\n", s);
@@ -704,11 +736,11 @@ clean:
 int sendDir(const char* dir_path, SOCKET sock, uint16_t flags)
 {
     DPrint("sendDir(%s)\n", dir_path);
-    DPrint(" - check_file: %d\n", flags&FLAG_CHECK_FILE_HASH);
-    DPrint(" - recursive: %d\n", flags&FLAG_RECURSIVE);
-    DPrint(" - flat: %d\n", flags&FLAG_FLAT_COPY);
+    DPrint("  check_file: %d\n", flags&FLAG_CHECK_FILE_HASH);
+    DPrint("  recursive: %d\n", flags&FLAG_RECURSIVE);
+    DPrint("  flat: %d\n", flags&FLAG_FLAT_COPY);
     int s = 0;
-    //CHAR* types[2] = { };
+
     FCBParams params = { 
         .sock=sock, 
         .start_dir=dir_path, 
@@ -719,7 +751,7 @@ int sendDir(const char* dir_path, SOCKET sock, uint16_t flags)
     uint32_t act_flags = 0;
     if ( flags&FLAG_RECURSIVE )
         act_flags |= FILES_FLAG_RECURSIVE;
-    DPrint(" - act_flags: %u\n", act_flags);
+    DPrint("  act_flags: %u\n", act_flags);
     actOnFilesInDir(dir_path, &fileCB, NULL, act_flags, &params, &(params.killed));
 
     return s;
@@ -746,17 +778,17 @@ void fileCB(char* file, char* base_name, void* p)
     }
     
     DPrint("fileCB: %s\n", file);
-    DPrint(" - start folder: %s (%zu)\n", params->start_dir, start_dir_size);
-    DPrint(" - sub folder: %.*s (%u)\n", sd_ln, &file[sd_id], sd_ln);
-    DPrint(" - base_name: %s (%zu)\n", base_name, base_name_size);
-    DPrint(" - sub_dir_id: %u\n", sd_id);
+    DPrint("  start folder: %s (%zu)\n", params->start_dir, start_dir_size);
+    DPrint("  sub folder: %.*s (%u)\n", sd_ln, &file[sd_id], sd_ln);
+    DPrint("  base_name: %s (%zu)\n", base_name, base_name_size);
+    DPrint("  sub_dir_id: %u\n", sd_id);
 
 #ifdef DEBUG_PRINT
     bool s =
 #endif
     sendFile(file, base_name, sd_id, sd_ln, params->sock, params->flags);
 #ifdef DEBUG_PRINT
-    DPrint(" - send file success: %d\n", s);
+    DPrint("  send file success: %d\n", s);
 #endif
 //    if ( !s )
 //        params->killed = true;
@@ -764,6 +796,9 @@ void fileCB(char* file, char* base_name, void* p)
 
 int receiveAnswer(PFsAnswer answer, SOCKET sock, bool is_encrypted)
 {
+    FEnter();
+    int s = 0;
+
     memset(gBuffer, 0, BUFFER_SIZE);
     memset(answer, 0, sizeof(*answer));
     
@@ -771,47 +806,54 @@ int receiveAnswer(PFsAnswer answer, SOCKET sock, bool is_encrypted)
     if ( bytes_recv == SOCKET_ERROR )
     {
         EPrintP("\nReceiving answer failed! (0x%x)\n", getLastSError());
-        return -1;
+        s = -1;
+        goto clean;
     }
     DPrint("received bytes: 0x%x\n", (int)bytes_recv);
-   
-    uint32_t buffer_size;
+    
     uint8_t* answer_ptr = NULL;
-    uint32_t answer_size =0;
-    int s;
-
+    uint32_t answer_size = 0;
+   
     if ( is_encrypted )
     {
         //
-        // [0:f] iv
-        // [10:] answer
+        // [0:11] nonce
+        // [12:27] tag
+        // [28:] answer
         //
-
-        if ( bytes_recv < AES_IV_SIZE + FS_ANSWER_SEND_SIZE )
+        
+        if ( bytes_recv < (sendlen_t)(AES_GCM_PREFIX_SIZE + FS_ANSWER_SEND_SIZE) )
         {
-            EPrintP("Received 0x%x answer to short! Expected 0x%x bytes! (0x%x)\n", (uint32_t)bytes_recv, (AES_IV_SIZE + FS_ANSWER_SEND_SIZE), -1);
-            return -1;
+            EPrintP("Received 0x%x answer too short! Expected 0x%x bytes!\n", (uint32_t)bytes_recv, (AES_GCM_PREFIX_SIZE + FS_ANSWER_SEND_SIZE));
+            s = -1;
+            goto clean;
         }
 
-        // calculate answer size and point to it
-        answer_size = bytes_recv - AES_IV_SIZE;
-        answer_ptr = (uint8_t*)&gBuffer[AES_IV_SIZE];
+        uint8_t* nonce_ptr = gBuffer; // [0:11]
+        uint8_t* tag_ptr = &gBuffer[AES_GCM_NONCE_SIZE]; // [12:27]
+        answer_ptr = &gBuffer[AES_GCM_PREFIX_SIZE]; // [28:]
+        answer_size = (uint32_t)bytes_recv - AES_GCM_PREFIX_SIZE;
 
-        // get iv
-        uint8_t iv[AES_IV_SIZE];
-        memcpy(iv, gBuffer, AES_IV_SIZE);
-        DPrint("iv\n");
-        DPrintMemCol8(iv, AES_IV_SIZE, 0);
-        
         DPrint("encrypted answer\n");
         DPrintMemCol8(answer_ptr, answer_size, 0);
 
-        buffer_size = BUFFER_SIZE;
-        s = decryptData(answer_ptr, answer_size, &answer_ptr, &answer_size, iv, AES_IV_SIZE);
+        s = decryptData(
+            answer_ptr, 
+            answer_size, 
+            &answer_ptr, 
+            &answer_size,
+            nonce_ptr, 
+            AES_GCM_NONCE_SIZE, 
+            tag_ptr, 
+            AES_GCM_TAG_SIZE, 
+            NULL, 
+            0
+        );
         if ( s != 0 )
         {
             EPrintP("\nDecrypting answer failed! (0x%x)\n", s);
-            return -2;
+            s = -2;
+            goto clean;
         }
         DPrint("decrypted buffer\n");
         DPrintMemCol8(answer_ptr, answer_size, 0);
@@ -825,7 +867,8 @@ int receiveAnswer(PFsAnswer answer, SOCKET sock, bool is_encrypted)
         if ( bytes_recv < FS_ANSWER_SEND_SIZE )
         {
             EPrintP("Received 0x%x answer to short! Expected 0x%x bytes! (0x%x)\n", (uint32_t)bytes_recv, FS_ANSWER_SEND_SIZE, -1);
-            return -1;
+            s = -1;
+            goto clean;
         }
 
         answer_ptr = (uint8_t*)gBuffer;
@@ -836,18 +879,19 @@ int receiveAnswer(PFsAnswer answer, SOCKET sock, bool is_encrypted)
     if ( s != 0 )
     {
         EPrintP("Loading answer failed! (0x%x)\n", -1);
-        return s;
+        goto clean;
     }
     if ( answer->type != FS_TYPE_ANSWER)
     {
         EPrintP("Expected answer, got 0x%"PRIx64"! (0x%x)\n", answer->type, -1);
-        return -3;
+        s = -3;
+        goto clean;
     }
 
     DPrint("receiveAnswer\n");
-    DPrint(" - state: 0x%x\n", answer->state);
-    DPrint(" - code: 0x%x\n", answer->code);
-    DPrint(" - info: 0x%zx\n", answer->info);
+    DPrint("  state: 0x%x\n", answer->state);
+    DPrint("  code: 0x%x\n", answer->code);
+    DPrint("  info: 0x%zx\n", answer->info);
     
     if ( answer->code != FS_PACKET_SUCCESS )
     {
@@ -884,39 +928,12 @@ int receiveAnswer(PFsAnswer answer, SOCKET sock, bool is_encrypted)
                 printf("ERROR (0x%x): ...!\n", answer->code);
                 break;
         }
-        printFsAnswer(answer, " - ");
-        return -4;
+        printFsAnswer(answer, "  ");
+        s = -4;
+        goto clean;
     }
     
-    return 0;
+clean:
+    FLeave();
+    return s;
 }
-
-//void printUsage()
-//{
-//    printf("Usage: %s ip port [%cc] [%cr] [%cf] [%cv <version>] [%ck <path>] [%cs <size>] path [another%cpath ...]\n", 
-//        APP_NAME, PARAM_IDENTIFIER, PARAM_IDENTIFIER, PARAM_IDENTIFIER, PARAM_IDENTIFIER, PARAM_IDENTIFIER, PARAM_IDENTIFIER, PATH_SEPARATOR);
-//    printf("\n");
-//    printf("Version: %s\n", APP_VERSION);
-//    printf("Last changed: %s\n", APP_LAST_CHANGED);
-//}
-
-//void printHelp()
-//{
-//#ifdef _WIN32
-//    const char* key_type = "der";
-//#else
-//    const char* key_type = "pem";
-//#endif
-//
-//    printUsage();
-//    printf("\nOptions\n");
-//    printf(" - ip : The server ip port.\n");
-//    printf(" - port : The server listening port.\n");
-//    printf(" - %cc : Check file hashes of transmitted files. Default if transferred encrypted.\n", PARAM_IDENTIFIER);
-//    printf(" - %cr : Copy dirs recursively.\n", PARAM_IDENTIFIER);
-//    printf(" - %cf : Flatten copied dirs to base dir. Only meaningful if /r is set,\n", PARAM_IDENTIFIER);
-//    printf(" - %cs : Maximum size of sent (encrypted) chunk. Has to be greater than 0x1000 and less than 0xFFFFFFFF. Default: 0x10000.\n", PARAM_IDENTIFIER);
-//    printf(" - %cv : IP version 4 (default) or 6.\n", PARAM_IDENTIFIER);
-//    printf(" - %ck : Path to a public RSA key.%s file used to encrypt the data.\n", PARAM_IDENTIFIER, key_type);
-//    printf(" - path : One or more paths to files or directories to be sent.\n");
-//}

@@ -6,7 +6,7 @@
 
 #include "HasherCNG.h"
 #include "../../files/Files.h"
-#include "../../helper/winDefs.h"
+#include "../../inc/winDefs.h"
 #include "../../helper/print.h"
 
 

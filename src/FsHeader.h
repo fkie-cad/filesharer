@@ -158,6 +158,24 @@ typedef struct FsAnswerOffsets {
 
 
 
+#if defined(_WIN32)
+#pragma pack(1)
+#endif
+typedef struct FsAad {
+    uint32_t part_index;
+    uint32_t part_count;
+}
+#ifdef _LINUX
+__attribute__ ((__packed__))
+#endif
+FsAad, * PFsAad
+;
+#if defined(_WIN32)
+#pragma pack()
+#endif
+#define FS_AAD_SIZE (sizeof(FsAad))
+
+
 //extern FsAnswerOffsets fs_answer_offsets;
 
 

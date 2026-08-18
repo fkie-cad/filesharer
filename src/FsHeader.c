@@ -2,6 +2,7 @@
 
 #include "FsHeader.h"
 #include "helper/print.h"
+#include "inc/cross.h"
 
 FsKeyHeaderOffsets fs_key_header_offsets = {
     .type = 0,
@@ -85,7 +86,7 @@ size_t saveFsFileHeader(
 {
     uint64_t type = FS_TYPE_FILE_HEADER;
     size_t offset = 0;
-    memset(buffer, 0, BUFFER_SIZE);
+    memset(buffer, 0, buffer_size);
 
     size_t recv_size = fs_f_header_offsets.sub_dir + h->sub_dir_ln + h->base_name_ln + h->hash_ln;
     if ( recv_size > buffer_size )
@@ -217,19 +218,20 @@ FsAnswerOffsets fs_answer_offsets = {
 size_t saveFsAnswer(uint8_t* buffer, PFsAnswer a)
 {
     uint64_t type = FS_TYPE_ANSWER;
+    size_t answer_size = fs_answer_offsets.state + member_size(FsAnswer, state);
+    memset(buffer, 0, answer_size);
 
-    memset(buffer, 0, BUFFER_SIZE);
     memcpy(&buffer[fs_answer_offsets.type], &type, sizeof(a->type));
     memcpy(&buffer[fs_answer_offsets.info], &(a->info), sizeof(a->info));
     memcpy(&buffer[fs_answer_offsets.code], &(a->code), sizeof(a->code));
     memcpy(&buffer[fs_answer_offsets.state], &(a->state), sizeof(a->state));
 
-    return fs_answer_offsets.state + sizeof(a->state);
+    return answer_size;
 }
 
 int loadFsAnswer(uint8_t* buffer, uint32_t buffer_size, PFsAnswer a)
 {
-    if ( buffer_size < fs_answer_offsets.state+sizeof(a->state) )
+    if ( buffer_size < fs_answer_offsets.state + member_size(FsAnswer, state) )
     {
         DPrint("loadFsAnswer::buffer size too small: 0x%x < 0x%x\n", buffer_size, (uint32_t)(fs_answer_offsets.state+sizeof(a->state)));
         return -1;

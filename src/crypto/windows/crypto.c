@@ -4,6 +4,7 @@
 #include <stdlib.h>
 
 #include "../../FsHeader.h"
+#include "../../inc/winDefs.h"
 
 static RSA_CTXT rsa_ctxt;
 static AES_CTXT aes_ctxt;
@@ -22,7 +23,7 @@ int c_init(
     if ( s < 0 )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR: RSA_init failed\n");
+        printf("ERROR: RSA_init failed!\n");
 #endif
         return s;
     }
@@ -46,7 +47,7 @@ int c_init(
 #endif
         return -1;
     }
-    
+
     s = init_AES();
     //if ( s != 0 )
     //    return s;
@@ -60,15 +61,7 @@ int init_AES()
     if ( s < 0 )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR: AES_init failed\n");
-#endif
-        return -1;
-    }
-
-    if ( AES_STD_BLOCK_SIZE != aes_ctxt.block_size )
-    {
-#ifdef ERROR_PRINT
-        printf("ERROR: static BLOCK_SIZE != calculated block size\n");
+        printf("ERROR: AES_init failed!\n");
 #endif
         return -1;
     }
@@ -92,6 +85,14 @@ int generateIV(
     return generateRand(iv, iv_ln);
 }
 
+int generateNonce(
+    uint8_t* nonce,
+    uint32_t nonce_ln
+)
+{
+    return generateRand(nonce, nonce_ln);
+}
+
 int generateRand(
     uint8_t* rand,
     uint32_t rand_ln
@@ -108,7 +109,7 @@ int generateRand(
     if ( s != 0 )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR: BCryptGenRandom failed\n");
+        printf("ERROR: BCryptGenRandom failed!\n");
 #endif
         return s;
     }
@@ -124,7 +125,7 @@ int importPubKeyFromFile(
     if ( s != 0 )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR (0x%x): RSA import public key failed\n", s);
+        printf("ERROR (0x%x): RSA import public key failed!\n", s);
 #endif
         return s;
     }
@@ -140,7 +141,7 @@ int importPrivKeyFromFile(
     if ( s != 0 )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR (0x%x): RSA import private key failed\n", s);
+        printf("ERROR (0x%x): RSA import private key failed!\n", s);
 #endif
         return s;
     }
@@ -168,7 +169,7 @@ int generateAESKey(
     if ( s < 0 )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR: AES_generateKey failed (0x%x)\n", s);
+        printf("ERROR: AES_generateKey failed! (0x%x)\n", s);
 #endif
         return s;
     }
@@ -184,14 +185,6 @@ int encryptKey(
 {
     int s = 0;
 
-//    if ( plain_ln < FS_KEY_HEADER_SIZE )
-//    {
-//#ifdef ERROR_PRINT
-//        printf("Header buffer too small\n");
-//#endif
-//        return s;
-//    }
-
     s = RSA_encrypt(
         &rsa_ctxt, 
         plain, 
@@ -202,7 +195,7 @@ int encryptKey(
     if ( s != 0 )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR: RSA_encrypt failed\n");
+        printf("ERROR: RSA_encrypt failed!\n");
 #endif
         return s;
     }
@@ -218,6 +211,9 @@ int decryptKey(
 )
 {
     int s = 0;
+#ifdef DEBUG_PRINT
+    printf("[>] %s\n", __func__);
+#endif
 
     s = RSA_decrypt(
         &rsa_ctxt, 
@@ -229,15 +225,17 @@ int decryptKey(
     if ( s != 0 )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR: RSA_decrypt failed\n");
+        printf("ERROR: RSA_decrypt failed!\n");
 #endif 
-        return s;
     }
-
-    return 0;
+    
+#ifdef DEBUG_PRINT
+    printf("[<] %s\n", __func__);
+#endif
+    return s;
 }
 
-int encryptData(
+int encryptDataCBC(
     uint8_t* plain,
     uint32_t plain_ln,
     uint8_t** encrypted,
@@ -248,7 +246,7 @@ int encryptData(
 {
     int s = 0;
     
-    s = AES_encrypt(
+    s = AES_cbc_encrypt(
         &aes_ctxt,
         plain,
         plain_ln,
@@ -260,7 +258,7 @@ int encryptData(
     if ( s < 0 )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR: AES_encrypt failed\n");
+        printf("ERROR: AES_encrypt failed!\n");
 #endif
         return s;
     }
@@ -268,7 +266,7 @@ int encryptData(
     return 0;
 }
 
-int decryptData(
+int decryptDataCBC(
     uint8_t* encrypted,
     uint32_t encrypted_ln,
     uint8_t** plain,
@@ -279,7 +277,7 @@ int decryptData(
 {
     int s = 0;
 
-    s = AES_decrypt(
+    s = AES_cbc_decrypt(
         &aes_ctxt,
         encrypted,
         encrypted_ln,
@@ -291,12 +289,88 @@ int decryptData(
     if ( s < 0 )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR: AES_decrypt failed\n");
+        printf("ERROR: AES_decrypt failed!\n");
 #endif
         return s;
     }
 
     return 0;
+}
+
+int encryptData(
+    uint8_t* plaintext,
+    uint32_t plaintext_ln,
+    uint8_t** ciphertext,
+    uint32_t* ciphertext_ln,
+    uint8_t* nonce,
+    uint32_t nonce_ln,
+    uint8_t* tag,
+    uint32_t tag_ln,
+    uint8_t* aad, 
+    uint32_t aad_ln
+)
+{
+    int s = AES_gcm_encrypt(
+        &aes_ctxt,
+        plaintext,
+        plaintext_ln,
+        nonce,
+        nonce_ln,
+        ciphertext,
+        ciphertext_ln,
+        tag,
+        tag_ln,
+        aad,
+        aad_ln
+    );
+    // NTSTATUS error codes are negative as int
+    if ( s < 0 )
+    {
+#ifdef ERROR_PRINT
+        printf("ERROR: AES_gcm_encrypt failed! (0x%x)\n", s);
+#endif
+    }
+
+    return s;
+}
+
+int decryptData(
+    uint8_t* ciphertext,
+    uint32_t ciphertext_ln,
+    uint8_t** plaintext,
+    uint32_t* plaintext_ln,
+    uint8_t* nonce,
+    uint32_t nonce_ln,
+    uint8_t* tag,
+    uint32_t tag_ln,
+    uint8_t* aad, 
+    uint32_t aad_ln
+)
+{
+    int s = AES_gcm_decrypt(
+        &aes_ctxt,
+        ciphertext,
+        ciphertext_ln,
+        nonce,
+        nonce_ln,
+        tag,
+        tag_ln,
+        plaintext, 
+        plaintext_ln,
+        aad,
+        aad_ln
+    );
+    // STATUS_AUTH_TAG_MISMATCH => tampering, s<0
+    if ( s < 0 )
+    {
+#ifdef ERROR_PRINT
+        if ( s == STATUS_AUTH_TAG_MISMATCH )
+            printf("ERROR: AES_gcm_decrypt tag mismatch! (0x%x)\n", s);
+        else
+            printf("ERROR: AES_gcm_decrypt failed! (0x%x)\n", s);
+#endif
+    }
+    return s;
 }
 
 int c_clean()

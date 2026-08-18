@@ -12,6 +12,7 @@ set /a bitness=64
 set platform=x64
 set mode=Release
 set /a rtl=0
+SET /a pdb=0
 
 set /a dp=0
 set /a ep=1
@@ -121,22 +122,16 @@ GOTO :ParseParams
     
     :: set runtime lib
     set rtlib=No
-    set /a valid=0
     if /i [%mode%] == [debug] (
         if %rtl% == 1 (
             set rtlib=Debug
         )
         set /a pdb=1
-        set /a valid=1
-    ) else (
-        if /i [%mode%] == [release] (
-            if %rtl% == 1 (
-                set rtlib=Release
-            )
-            set /a valid=1
+    ) else if /i [%mode%] == [release] (
+        if %rtl% == 1 (
+            set rtlib=Release
         )
-    )
-    if %valid% == 0 (
+    ) else (
         goto help
     )
     
@@ -150,6 +145,7 @@ GOTO :ParseParams
         echo debug print=%dp%
         echo buildTools=%buildTools%
         echo pts=%pts%
+        echo pdb=%pdb%
     )
     
 
