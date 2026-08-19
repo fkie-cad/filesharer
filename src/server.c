@@ -994,7 +994,7 @@ int writeBlockToFile(
             AES_GCM_NONCE_SIZE,
             tag_ptr,
             AES_GCM_TAG_SIZE,
-            &aad,
+            (uint8_t*)&aad,
             FS_AAD_SIZE
         );
         if ( s != 0 )

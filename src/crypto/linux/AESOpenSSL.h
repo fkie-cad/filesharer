@@ -91,7 +91,7 @@ int AES_gcm_encrypt(
     uint32_t plaintext_ln,
     uint8_t* nonce, 
     uint32_t nonce_ln, // 12
-    uint8_t* ciphertext,  // out
+    uint8_t** ciphertext,  // out
     uint32_t* ciphertext_ln,  // out
     uint8_t* tag, // out
     uint32_t tag_ln, // 16
@@ -111,7 +111,7 @@ int AES_gcm_decrypt(
     uint32_t nonce_ln,
     uint8_t* tag,
     uint32_t tag_ln,
-    uint8_t* plaintext, // out
+    uint8_t** plaintext, // out
     uint32_t* plaintext_ln, // out
     uint8_t* aad, 
     uint32_t aad_ln

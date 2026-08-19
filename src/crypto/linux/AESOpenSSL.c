@@ -9,8 +9,6 @@
 #include <openssl/rand.h>
 
 
-//#define ERROR_PRINT
-//#define DEBUG_PRINT
 
 // typedef const EVP_CIPHER * (*BLOCK_CIPHER)();
 // static BLOCK_CIPHER block_cipher = NULL;
@@ -21,7 +19,7 @@ int AES_init(
 )
 {
     memset(ctxt, 0, sizeof(*ctxt));
-    ctxt->ctx = EVP_aes_256_gcm();
+    ctxt->ctx = EVP_CIPHER_CTX_new();
     if ( !ctxt->ctx )
     {
 #ifdef ERROR_PRINT
@@ -29,9 +27,6 @@ int AES_init(
 #endif
         return -1;
     }
-
-    ctxt->block_cipher = &EVP_aes_256_cbc;
-    ctxt->block_size = EVP_CIPHER_block_size((*ctxt->block_cipher)());
 
     return 0;
 }

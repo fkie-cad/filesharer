@@ -254,7 +254,7 @@ int encryptDataCBC(
 {
     int s = 0;
     
-    s = AES_encrypt(
+    s = AES_cbc_encrypt(
         &aes_ctxt,
         plain,
         plain_ln,
@@ -285,7 +285,7 @@ int decryptDataCBC(
 {
     int s = 0;
 
-    s = AES_decrypt(
+    s = AES_cbc_decrypt(
         &aes_ctxt,
         encrypted,
         encrypted_ln,
@@ -318,7 +318,6 @@ int encryptData(
     uint32_t aad_ln
 )
 {
-    ULONG out_ln = 0;
     int s = AES_gcm_encrypt(
         &aes_ctxt,
         plaintext,
@@ -356,7 +355,6 @@ int decryptData(
     uint32_t aad_ln
 )
 {
-    ULONG out_ln = 0;
     int s = AES_gcm_decrypt(
         &aes_ctxt,
         ciphertext,
@@ -365,7 +363,7 @@ int decryptData(
         nonce_ln,
         tag,
         tag_ln, // verified internally
-        *plaintext, 
+        plaintext, 
         plaintext_ln,
         aad,
         aad_ln
