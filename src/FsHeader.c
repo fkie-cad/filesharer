@@ -185,7 +185,7 @@ void printFsFileHeader(
     printf("%ssub_dir: %.*s (0x%x)\n", prefix, h->sub_dir_ln, h->sub_dir, h->sub_dir_ln);
     printf("%sbase_name: %s (0x%x)\n", prefix, h->base_name, h->base_name_ln);
     if ( h->hash_ln > 0 )
-        printHash(h->hash, h->hash_ln, " - hash: ", "\n");
+        printHash(h->hash, h->hash_ln, "  hash: ", "\n");
     else
         printf("%scheck_hash: %s\n", prefix, "disabled");
 }

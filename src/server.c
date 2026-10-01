@@ -31,6 +31,10 @@
 #include "FsHeader.h"
 #include "flags.h"
 
+#define PRINT_EXEC_TIME
+#ifdef PRINT_EXEC_TIME
+#include "helper/execTime.h"
+#endif
 
 #define APP_NAME "FsServer"
 
@@ -119,7 +123,7 @@ static uint8_t gBuffer[BUFFER_SIZE];
 
 static int running = 0;
 
-
+static int64_t t0;
 
 int runServer(
     int argc, 
@@ -493,6 +497,7 @@ int handleData(
             goto clean;
         }
         printFsFileHeader(file_header, "  ");
+        t0 = timing_begin("  ");
 
         if ( file_header->type != FS_TYPE_FILE_HEADER )
         {
@@ -648,6 +653,7 @@ int handleData(
 //            }
             printf("\n");
             printf("File received successfully\n");
+            timing_end("  ", t0);
             
             if ( *file_buffer )
                 free(*file_buffer);

@@ -8,8 +8,8 @@ Compiles and runs under
 
 
 ## Version
-1.6.1  
-Last changed: 19.08.2026
+1.6.2  
+Last changed: 01.10.2026
 
 
 ## Requirements
