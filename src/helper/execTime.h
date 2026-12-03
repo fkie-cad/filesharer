@@ -62,19 +62,21 @@ static int64_t timing_begin(const char *label)
 {
     char b[32];
     int64_t t = now_us();
-    fmt_time_us(t, b, sizeof b);
+    fmt_time_us(t, b, sizeof(b));
     printf("%sstart: %s\n", label, b);
     return t;
 }
 
-static void timing_end(const char *label, int64_t t0)
+static int64_t timing_end(const char *label, int64_t t0)
 {
     char b[32];
     int64_t t1 = now_us();
     int64_t d  = t1 - t0;
-    fmt_time_us(t1, b, sizeof b);
+    fmt_time_us(t1, b, sizeof(b));
     printf("%send: %s\n", label, b);
     printf("%sdelta: %lld.%06lld s\n", label,
            (long long)(d / 1000000LL), (long long)(d % 1000000LL));
+
+    return d;
 }
 #endif

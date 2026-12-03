@@ -86,6 +86,7 @@ GOTO ParseParams
         goto reParseParams
     ) ELSE (
         echo Unknown option : "%~1"
+        goto help
     )
     
     :reParseParams

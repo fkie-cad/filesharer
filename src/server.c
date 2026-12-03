@@ -31,8 +31,8 @@
 #include "FsHeader.h"
 #include "flags.h"
 
-#define PRINT_EXEC_TIME
-#ifdef PRINT_EXEC_TIME
+#define CHECK_EXEC_TIME
+#ifdef CHECK_EXEC_TIME
 #include "helper/execTime.h"
 #endif
 
@@ -135,7 +135,9 @@ static uint8_t gBuffer[BUFFER_SIZE];
 
 static int running = 0;
 
+#ifdef CHECK_EXEC_TIME
 static int64_t t0;
+#endif
 
 int runServer(
     int argc, 
@@ -507,7 +509,9 @@ int handleData(
             goto clean;
 
         printf("  file_path: %s\n", file_path);
+#ifdef CHECK_EXEC_TIME
         t0 = timing_begin("  ");
+#endif
         
         if ( conn_ctxt->is_encrypted )
             recv_data->data_full_size = ( file_header->parts_count * (size_t)file_header->parts_block_size ) + file_header->parts_rest;
@@ -643,7 +647,13 @@ int handleData(
 //            }
             printf("\n");
             printf("File received successfully\n");
-            timing_end("  ", t0);
+#ifdef CHECK_EXEC_TIME
+            int64_t d = timing_end("  ", t0);
+
+            //CHAR cmd[0x200] = { 0 };
+            //snprintf(cmd, 0x200, "echo 0x%x : %lld.%06lld s >> C:\\bin\\fs-speed-test.txt", file_header->parts_block_size,  (long long)(d / 1000000LL), (long long)(d % 1000000LL));
+            //system(cmd);
+#endif
             
             if ( conn_file->file_buffer )
                 free(conn_file->file_buffer);
