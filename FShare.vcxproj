@@ -155,6 +155,7 @@
     <ClCompile Include="src\fshare.c" />
     <ClCompile Include="src\client.c" />
     <ClCompile Include="src\server.c" />
+    <ClCompile Include="src\Share.c" />
     <ClCompile Include="src\FsHeader.c" />
     <ClCompile Include="src\collections\Fifo.c" />
     <ClCompile Include="src\crypto\windows\AESCNG.c" />

@@ -1,7 +1,7 @@
 #ifndef SHARED_VERSION_H
 #define SHARED_VERSION_H
 
-#define APP_VERSION "1.6.3"
-#define APP_LAST_CHANGED "19.10.2026"
+#define APP_VERSION "1.7.0"
+#define APP_LAST_CHANGED "04.12.2026"
 
 #endif

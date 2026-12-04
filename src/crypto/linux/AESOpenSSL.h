@@ -55,34 +55,6 @@ int AES_generateKey(
 
 /**
  * Encrypt buffer.
- * Allocates enrypted buffer. Be sure to free it afterwards.
- */
-int AES_cbc_encrypt(
-    PAES_CTXT ctxt,
-    uint8_t* plain,
-    uint32_t plain_ln,
-    uint8_t** enrypted,
-    uint32_t* encrypted_ln,
-    uint8_t* iv,
-    uint32_t iv_ln
-);
-
-/**
- * Decrypt buffer.
- * Allocates plain buffer. Be sure to free it afterwards.
- */
-int AES_cbc_decrypt(
-    PAES_CTXT ctxt,
-    uint8_t* encrypted,
-    uint32_t encrypted_ln,
-    uint8_t** plain,
-    uint32_t* plain_ln,
-    uint8_t* iv,
-    uint32_t iv_ln
-);
-
-/**
- * Encrypt buffer.
  * Allocates encrypted buffer. Be sure to free it afterwards.
  */
 int AES_gcm_encrypt(

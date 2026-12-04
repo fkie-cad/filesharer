@@ -324,7 +324,7 @@ NTSTATUS RSA_pub_derBlobToWcBlob(
         X509_PUBLIC_KEY_INFO, 
         key_file_bytes,
         key_file_bytes_ln, 
-        CRYPT_ENCODE_ALLOC_FLAG, 
+        CRYPT_DECODE_ALLOC_FLAG, 
         NULL, 
         &publicKeyInfo, 
         &publicKeyInfoLen
@@ -360,7 +360,7 @@ NTSTATUS RSA_pub_derBlobToWcBlob(
         RSA_CSP_PUBLICKEYBLOB,
         publicKeyInfo->PublicKey.pbData, 
         publicKeyInfo->PublicKey.cbData,
-        CRYPT_ENCODE_ALLOC_FLAG, // use LocalFree to free
+        CRYPT_DECODE_ALLOC_FLAG, // use LocalFree to free
         NULL, 
         &key_bytes, 
         &key_bytes_ln
@@ -391,6 +391,8 @@ NTSTATUS RSA_pub_derBlobToWcBlob(
 clean:
     if ( publicKeyInfo != NULL )
         LocalFree(publicKeyInfo);
+    if ( status != 0 && key_bytes != NULL )
+        LocalFree(key_bytes);
 
     return status;
 }
@@ -503,20 +505,41 @@ NTSTATUS RSA_priv_derBlobToWcBlob(
 {
     NTSTATUS status = STATUS_SUCCESS;
     BOOL b;
-
     UCHAR* key_bytes = NULL;
     ULONG key_bytes_ln = 0;
         
     *wc_blob = NULL;
     *wc_blob_ln = 0;
+    
+    // --- unwrap PKCS#8 PrivateKeyInfo (modern OpenSSL default) if present ---
+    CRYPT_PRIVATE_KEY_INFO* pki = NULL;
+    ULONG pki_ln = 0;
+    PVOID dec_in = key_file_bytes;
+    ULONG dec_in_ln = key_file_bytes_ln;
 
+    if ( CryptDecodeObjectEx(
+            X509_ASN_ENCODING | PKCS_7_ASN_ENCODING,
+            PKCS_PRIVATE_KEY_INFO,
+            key_file_bytes,
+            key_file_bytes_ln,
+            CRYPT_DECODE_ALLOC_FLAG,
+            NULL,
+            &pki,
+            &pki_ln) )
+    {
+        // inner RSAPrivateKey lives in the OCTET STRING
+        dec_in    = pki->PrivateKey.pbData;
+        dec_in_ln = pki->PrivateKey.cbData;
+    }
+    // if this decode fails, key is already traditional PKCS#1 -> use as-is
+    
     // Decode from DER format to wincrypt blob
     b = CryptDecodeObjectEx(
         X509_ASN_ENCODING | PKCS_7_ASN_ENCODING, 
         PKCS_RSA_PRIVATE_KEY, 
-        key_file_bytes, 
-        key_file_bytes_ln, 
-        CRYPT_ENCODE_ALLOC_FLAG, 
+        dec_in, 
+        dec_in_ln, 
+        CRYPT_DECODE_ALLOC_FLAG, 
         NULL, 
         &key_bytes, 
         &key_bytes_ln
@@ -542,18 +565,16 @@ NTSTATUS RSA_priv_derBlobToWcBlob(
         EPrintP("Not a RSA private key! (0x%x)\n", status);
         goto clean;
     }
-
     *wc_blob = (BLOBHEADER*)(&key_bytes[0]);
     *wc_blob_ln = key_bytes_ln - 0;
-
-
 clean:
     if ( status != 0 )
     {
         if ( key_bytes != NULL )
             LocalFree(key_bytes);
     }
-
+    if ( pki != NULL )
+        LocalFree(pki);    
     return status;
 }
 

@@ -11,11 +11,14 @@ MODE_RELEASE=2
 DP_FLAG=1
 EP_FLAG=2
 
+BUILD_FLAG_STATIC=1
+
 name=FShare
 def_target=app
 pos_targets="${def_target}"
 target=
 mode=$MODE_RELEASE
+build_flags=0
 help=0
 debug_print=$EP_FLAG
 clean=0
@@ -62,12 +65,16 @@ function buildTarget() {
     local dir=$2
     local mode=$3
     local dp=$4
+    local build_flags=$5
     local ep=0
 
-    echo "target: "$target
-    echo "dir: "$dir
-    echo "mode: "$mode
-    echo "dp: "$dp
+    if [[ $verbose == 1 ]]
+    then
+        echo "target: "$target
+        echo "dir: "$dir
+        echo "mode: "$mode
+        echo "dp: "$dp
+    fi
 
     if ! mkdir -p ${dir}; then
         return 1
@@ -84,8 +91,12 @@ function buildTarget() {
     else
         flags="$flags -Ofast -Wl,--gc-sections -ffunction-sections -fdata-sections"
     fi
-    flags="$flags -Werror=return-type -Werror=overflow -Werror=format"
+    flags="$flags -Werror=return-type -Werror=overflow -Werror=format -Wno-multichar"
     flags="$flags -fvisibility=hidden"
+    
+    if (( $((build_flags & $BUILD_FLAG_STATIC)) == $BUILD_FLAG_STATIC )); then
+        flags="${flags} -static"
+    fi
 
     # echo "dp "$dp
     # echo "ep "$ep
@@ -107,7 +118,10 @@ function buildTarget() {
         flags="--verbose $flags"
     fi
     
-    gcc -o ${dir}/FShare $flags $dpf $epf -L/usr/lib -lcrypto src/fshare.c src/client.c src/server.c src/collections/*.c src/crypto/linux/*.c src/files/Files.c src/files/FilesL.c src/net/sock.c src/net/linSock.c src/FsHeader.c
+    # echo $flags
+    local src_files="src/fshare.c src/client.c src/server.c src/collections/*.c src/crypto/linux/*.c src/files/Files.c src/files/FilesL.c src/net/sock.c src/net/linSock.c src/FsHeader.c src/Share.c"
+    local libs="-L/usr/lib -lcrypto"
+    gcc -o ${dir}/FShare $flags $dpf $epf $src_files $libs
 
     return $?
 }
@@ -141,6 +155,10 @@ while (("$#")); do
             mode=$MODE_DEBUG
             shift 1
             ;;
+        -h | --help)
+            help=1
+            break
+            ;;
         -r | --release)
             mode=$MODE_RELEASE
             shift 1
@@ -149,13 +167,13 @@ while (("$#")); do
             debug_print=$2
             shift 2
             ;;
+        -s | --static)
+            build_flags=$((build_flags | $BUILD_FLAG_STATIC))
+            shift 1
+            ;;
         -t | --target)
             target=$2
             shift 2
-            ;;
-        -h | --help)
-            help=1
-            break
             ;;
         -x | --purge)
             clean=2
@@ -206,7 +224,7 @@ elif [[ ${clean} == 2 ]]; then
 fi
 
 if [[ -n ${target} ]]; then
-    buildTarget ${target} ${build_dir} ${mode} ${debug_print}
+    buildTarget ${target} ${build_dir} ${mode} ${debug_print} ${build_flags}
 fi
 
 exit $?

@@ -30,6 +30,7 @@
 #include "crypto/crypto.h"
 #include "FsHeader.h"
 #include "flags.h"
+#include "transfer.h"
 
 // callback params struct for directory sharing
 typedef struct _FCBParams {
@@ -45,6 +46,12 @@ typedef struct _FCBParams {
 
 static uint8_t gBuffer[BUFFER_SIZE];
 static uint32_t enc_block_buffer_size = STD_BLOCK_SIZE; // has to be \in [PAGE_SIZE, ULONG_MAX]
+// the transaction key of a serve transaction, restored after each file
+static uint8_t transaction_secret[AES_SECRET_SIZE];
+static bool has_transaction_secret = false;
+static uint32_t key_header_index = 0;
+
+#define REQ_PATH_MAX_SIZE (0x800)
 
 
 
@@ -94,6 +101,22 @@ bool receiveAnswer(
     bool is_encrypted
 );
 
+int sendBlockChunks(
+    SOCKET sock, 
+    uint8_t* buffer, 
+    size_t buffer_size, 
+    size_t* data_bytes_sent, 
+    size_t data_full_size
+);
+
+int runRequestClient(
+    int argc, 
+    char** argv, 
+    int start_i, 
+    SOCKET sock, 
+    uint16_t flags, 
+    char* out_dir
+);
 
 
 int runClient(
@@ -103,7 +126,8 @@ int runClient(
     uint32_t block_size,
     SOCKET sock,
     PADDRINFOA addr_info,
-    uint16_t flags
+    uint16_t flags, 
+    char* out_dir
 )
 {
     FEnter();
@@ -118,7 +142,7 @@ int runClient(
     char path[MAX_PATH];
     char* base_name = NULL;
     
-    if ( start_i >= argc )
+    if ( (flags & FLAG_SEND) && start_i >= argc )
         return -1;
 
     nr_of_files = argc - start_i;
@@ -153,10 +177,14 @@ int runClient(
         goto clean;
     }
 
-
-
     //
-    // file loop
+    // get/list request or file loop
+
+    if ( !(flags & FLAG_SEND) )
+    {
+        s = runRequestClient(argc, argv, start_i, sock, flags, out_dir);
+        goto done;
+    }
 
     for ( i = start_i, j=1; i < argc; i++, j++ )
     {
@@ -184,15 +212,155 @@ int runClient(
             sendDir(path, sock, flags);
         else {
             EPrintP("Path \"%s\" does not exist! (0x%x)\n", path, -1); }
-//        if ( !s )
-//            break;
     }
+
+done:
 
     printf("Bye.\n");
 
 clean:
     shutdown(sock, SD_BOTH);
 
+    FLeave();
+    return s;
+}
+
+void setBlockSize(uint32_t block_size)
+{
+    enc_block_buffer_size = ( block_size < BUFFER_SIZE ) ? BUFFER_SIZE : block_size;
+    DPrint("enc_block_buffer_size: 0x%x\n", enc_block_buffer_size);
+}
+
+void clearTransactionSecret(void)
+{
+    memset(transaction_secret, 0, AES_SECRET_SIZE);
+    has_transaction_secret = false;
+    key_header_index = 0;
+}
+
+void setTransactionSecret(const uint8_t* secret, uint32_t secret_ln)
+{
+    if ( secret == NULL || secret_ln != AES_SECRET_SIZE )
+    {
+        clearTransactionSecret();
+        return;
+    }
+    memcpy(transaction_secret, secret, AES_SECRET_SIZE);
+    has_transaction_secret = true;
+    key_header_index = 0;
+}
+
+/*
+ * Send a fresh key header and switch to the key it carries.
+ * RSA wrapped in send direction, AES wrapped with the transaction key in serve direction,
+ * where the index binds the header to its position in the transaction.
+ */
+static int sendKeyHeader(SOCKET sock, uint16_t flags, PFsKeyHeader key_header)
+{
+    FEnter();
+
+    sendlen_t bytes_sent;
+    FsAnswer answer;
+    uint8_t* buffer_ptr = NULL;
+    uint8_t nonce[AES_GCM_NONCE_SIZE];
+    uint32_t key_buffer_size;
+    uint32_t key_aad;
+    size_t send_size;
+    int errsv;
+    int s;
+
+    s = saveFsKeyHeader(key_header);
+    if ( s != 0 )
+    {
+        EPrintP("saveFsKeyHeader failed! (0x%x)\n", s);
+        goto clean;
+    }
+
+#ifdef DEBUG_PRINT
+    DPrint("key header:\n");
+    printFsKeyHeader(key_header, "  ");
+#endif
+
+    if ( flags & FLAG_AES_KEY_WRAP )
+    {
+        s = generateNonce(nonce, AES_GCM_NONCE_SIZE);
+        if ( s != 0 )
+        {
+            EPrintP("Generating Nonce failed! (0x%x)\n", s);
+            goto clean;
+        }
+        // prefix data with nonce [0:11] (tag goes to [12:27])
+        memcpy(gBuffer, nonce, AES_GCM_NONCE_SIZE);
+
+        buffer_ptr = &gBuffer[AES_GCM_PREFIX_SIZE];
+        memcpy(buffer_ptr, key_header, FS_KEY_HEADER_SIZE);
+        key_buffer_size = BUFFER_SIZE - AES_GCM_PREFIX_SIZE;
+        key_aad = key_header_index;
+
+        s = encryptData(
+            buffer_ptr, 
+            FS_KEY_HEADER_SIZE, 
+            &buffer_ptr, 
+            &key_buffer_size, 
+            nonce, 
+            AES_GCM_NONCE_SIZE, 
+            &gBuffer[AES_GCM_NONCE_SIZE], 
+            AES_GCM_TAG_SIZE, 
+            (uint8_t*)&key_aad, 
+            (uint32_t)sizeof(key_aad)
+        );
+        if ( s != 0 )
+        {
+            EPrintP("Encrypting key header failed! (0x%x)\n", s);
+            goto clean;
+        }
+        send_size = AES_GCM_PREFIX_SIZE + key_buffer_size;
+        key_header_index++;
+    }
+    else
+    {
+        key_buffer_size = BUFFER_SIZE;
+        buffer_ptr = (uint8_t*)gBuffer;
+        s = encryptKey(
+            (uint8_t*)key_header, 
+            FS_KEY_HEADER_SIZE,
+            &buffer_ptr, 
+            &key_buffer_size
+        );
+        if ( s != 0 )
+        {
+            EPrintP("Encrypting key header failed! (0x%x)\n", s);
+            goto clean;
+        }
+        send_size = key_buffer_size;
+    }
+
+    // Install the fresh key only after the header has been wrapped with the old one.
+    s = generateAESKey(key_header->secret, AES_SECRET_SIZE);
+    if ( s != 0 )
+    {
+        EPrintP("Generating AES key failed! (0x%x)\n", s);
+        goto clean;
+    }
+
+    DPrint("encrypted key header\n");
+    DPrintMemCol8(gBuffer, send_size, 0);
+
+    bytes_sent = send(sock, (char*)gBuffer, (int)send_size, 0);
+    if ( bytes_sent < 0 )
+    {
+        errsv = getLastSError();
+        EPrintP("Send key header failed! (0x%x)\n", errsv);
+        s = -1;
+        goto clean;
+    }
+    DPrint("Bytes sent 0x%x\n", (int)bytes_sent);
+    DPrint("Waiting for answer.\n");
+
+    // Wait for key-header-received answer to keep it separated
+    s = receiveAnswer(&answer, sock, true);
+
+clean:
     FLeave();
     return s;
 }
@@ -205,7 +373,6 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
     FsKeyHeader key_header;
     FsFileHeader file_header;
     FsAnswer answer;
-    uint8_t* buffer_ptr = NULL;
 
     bool is_encrypted = IS_ENCRYPTED(flags);
     uint32_t header_size;
@@ -213,10 +380,6 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
     size_t send_size;
     int errsv;
     int s;
-
-    uint32_t send_part_i;
-    uint32_t send_parts_count;
-    uint32_t send_parts_rest;
 
     size_t enc_file_size = 0;
     uint32_t enc_part_i;
@@ -227,7 +390,6 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
     FILE* file = NULL;
     uint8_t* file_buffer = NULL;
     size_t file_offset;
-    uint32_t sb_offset;
 
     uint8_t hash[SHA256_BYTES_LN];
     uint8_t nonce[AES_GCM_NONCE_SIZE];
@@ -274,58 +436,9 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
 
     if ( is_encrypted )
     {
-        s = saveFsKeyHeader(&key_header);
+        s = sendKeyHeader(sock, flags, &key_header);
         if ( s != 0 )
-        {
-            EPrintP("saveFsKeyHeader failed! (0x%x)\n", s);
             goto exit;
-        }
-
-        s = generateAESKey(key_header.secret, AES_SECRET_SIZE);
-        if ( s != 0 )
-        {
-            EPrintP("Generating AES key failed! (0x%x)\n", s);
-            goto exit;
-        }
-
-#ifdef DEBUG_PRINT
-        DPrint("key header:\n");
-        printFsKeyHeader(&key_header, "  ");
-#endif
-
-        buffer_size = BUFFER_SIZE;
-        buffer_ptr = (uint8_t*)gBuffer;
-        s = encryptKey(
-            (uint8_t*)&key_header, 
-            FS_KEY_HEADER_SIZE,
-            &buffer_ptr, 
-            (uint32_t*)&buffer_size
-        );
-        if ( s != 0 )
-        {
-            EPrintP("Encrypting key header failed! (0x%x)\n", s);
-            goto exit;
-        }
-        DPrint("encrypted key header\n");
-        DPrintMemCol8(gBuffer, buffer_size,  0);
-
-        bytes_sent = send(sock, (char*)gBuffer, (int)buffer_size, 0);
-        if ( bytes_sent < 0 )
-        {
-            errsv = getLastSError();
-            EPrintP("Send header failed! (0x%x)\n", errsv);
-            s = -1;
-            goto exit;
-        }
-        DPrint("Bytes sent 0x%x\n", (int)bytes_sent);
-        DPrint("Waiting for answer.\n");
-
-        // Wait for key-header-received answer from server to keep it separated
-        s = receiveAnswer(&answer, sock, is_encrypted);
-        if ( s != 0 )
-        {
-            goto exit;
-        }
         DPrint("Answer OK.\n");
         DPrint("Sending file header.\n");
     }
@@ -499,28 +612,12 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
         }
 
         // send encrypted block in network chunks of BUFFER_SIZE
-        send_parts_count = (uint32_t)(buffer_size / BUFFER_SIZE);
-        send_parts_rest = (uint32_t)(buffer_size % BUFFER_SIZE);
-        sb_offset = 0;
-        for ( send_part_i = 0; send_part_i < send_parts_count; send_part_i++ )
+        s = sendBlockChunks(sock, file_buffer, buffer_size, &file_bytes_sent, enc_file_size);
+        if ( s != 0 )
         {
-            s = sendBytes(sock, &file_buffer[sb_offset], &file_bytes_sent, BUFFER_SIZE, enc_file_size);
-            if ( s != 0 )
-            {
-                goto exit;
-            }
-            sb_offset += BUFFER_SIZE;
+            goto exit;
         }
                 
-        if ( send_parts_rest != 0 )
-        {
-            s = sendBytes(sock, &file_buffer[sb_offset], &file_bytes_sent, send_parts_rest, enc_file_size);
-            if ( s != 0 )
-            {
-                goto exit;
-            }
-        }
-    
         DPrint("waiting for part 0x%x received answer.\n", enc_part_i);
         // Wait for enc_block-received answer from server
         s = receiveAnswer(&answer, sock, is_encrypted);
@@ -546,26 +643,10 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
             enc_rest = AES_GCM_PREFIX_SIZE + enc_rest; // nonce + tag + data
         
         // send encrypted block in network chunks of BUFFER_SIZE
-        send_parts_count = (uint32_t)(enc_rest / BUFFER_SIZE);
-        send_parts_rest = (uint32_t)(enc_rest % BUFFER_SIZE);
-        sb_offset = 0;
-        for ( send_part_i = 0; send_part_i < send_parts_count; send_part_i++ )
+        s = sendBlockChunks(sock, file_buffer, enc_rest, &file_bytes_sent, enc_file_size);
+        if ( s != 0 )
         {
-            s = sendBytes(sock, &file_buffer[sb_offset], &file_bytes_sent, BUFFER_SIZE, enc_file_size);
-            if ( s != 0 )
-            {
-                goto exit;
-            }
-            sb_offset += BUFFER_SIZE;
-        }
-        
-        if ( send_parts_rest != 0 )
-        {
-            s = sendBytes(sock, &file_buffer[sb_offset], &file_bytes_sent, send_parts_rest, enc_file_size);
-            if ( s != 0 )
-            {
-                goto exit;
-            }
+            goto exit;
         }
         
         // Wait for enc_block-received answer from server
@@ -600,7 +681,16 @@ exit:
         free(file_buffer);
     file_buffer = NULL;
     memset(&key_header, 0, sizeof(key_header));
-    delete_AESKey();
+    if ( flags & FLAG_AES_KEY_WRAP )
+    {
+        // the transaction key has to survive for the next key header
+        if ( has_transaction_secret )
+            generateAESKey(transaction_secret, AES_SECRET_SIZE);
+    }
+    else
+    {
+        delete_AESKey();
+    }
 
     return s;
 }
@@ -629,6 +719,283 @@ int sendBytes(SOCKET sock, uint8_t* buffer, size_t* data_bytes_sent, uint32_t by
 
     FLeave();
     return 0;
+}
+
+int sendBlockChunks(SOCKET sock, uint8_t* buffer, size_t buffer_size, size_t* data_bytes_sent, size_t data_full_size)
+{
+    FEnter();
+
+    int s = 0;
+    uint32_t send_part_i;
+    uint32_t send_parts_count = (uint32_t)(buffer_size / BUFFER_SIZE);
+    uint32_t send_parts_rest = (uint32_t)(buffer_size % BUFFER_SIZE);
+    uint32_t sb_offset = 0;
+
+    for ( send_part_i = 0; send_part_i < send_parts_count; send_part_i++ )
+    {
+        s = sendBytes(sock, &buffer[sb_offset], data_bytes_sent, BUFFER_SIZE, data_full_size);
+        if ( s != 0 )
+        {
+            FLeave();
+            return s;
+        }
+        sb_offset += BUFFER_SIZE;
+    }
+
+    if ( send_parts_rest != 0 )
+    {
+        s = sendBytes(sock, &buffer[sb_offset], data_bytes_sent, send_parts_rest, data_full_size);
+    }
+
+    FLeave();
+    return s;
+}
+
+int sendListing(uint8_t* entries, size_t entries_size, uint32_t entry_count, SOCKET sock, uint16_t flags)
+{
+    FEnter();
+    
+    sendlen_t bytes_sent;
+    size_t data_bytes_sent = 0;
+    
+    FsListHeader list_header;
+    FsKeyHeader key_header;
+    FsAnswer answer;
+    
+    bool is_encrypted = IS_ENCRYPTED(flags);
+    uint32_t header_size;
+    uint32_t enc_size;
+    size_t send_size;
+    int errsv;
+    int s = 0;
+
+    size_t enc_full_size = 0;
+    uint32_t enc_part_i;
+    uint32_t enc_parts;
+    uint32_t enc_rest;
+    uint32_t enc_data_max_size;
+
+    uint8_t* block_buffer = NULL;
+    size_t block_buffer_size;
+    size_t data_offset;
+    uint8_t* data_ptr = NULL;
+    uint32_t data_rest_size;
+
+    uint8_t nonce[AES_GCM_NONCE_SIZE];
+
+    uint8_t* gBuffer_header_ptr = NULL;
+    uint32_t gBuffer_rest_size = BUFFER_SIZE;
+
+    memset(&list_header, 0, sizeof(list_header));
+
+    if ( entries == NULL || entries_size == 0 )
+    {
+        printf("INFO: Nothing to list!\n");
+        return -1;
+    }
+
+    memset(&key_header, 0, sizeof(key_header));
+
+    //
+    // every payload gets its own key, so the listing needs a key header too
+
+    if ( is_encrypted )
+    {
+        s = sendKeyHeader(sock, flags, &key_header);
+        if ( s != 0 )
+            goto exit;
+    }
+    
+    //
+    // block size calculations, same scheme as a file
+
+    if ( is_encrypted )
+    {
+        enc_data_max_size = enc_block_buffer_size - AES_GCM_PREFIX_SIZE;
+        enc_parts = (uint32_t)(entries_size / enc_data_max_size);
+        enc_rest = (uint32_t)(entries_size % enc_data_max_size);
+        enc_full_size = ( enc_parts * (size_t)enc_block_buffer_size ) + ( enc_rest ? AES_GCM_PREFIX_SIZE + enc_rest : 0 );
+
+        gBuffer_header_ptr = &gBuffer[AES_GCM_PREFIX_SIZE];
+        gBuffer_rest_size -= AES_GCM_PREFIX_SIZE;
+    }
+    else
+    {
+        enc_data_max_size = enc_block_buffer_size;
+        enc_parts = (uint32_t)(entries_size / enc_data_max_size);
+        enc_rest = (uint32_t)(entries_size % enc_data_max_size);
+        enc_full_size = entries_size;
+
+        gBuffer_header_ptr = &gBuffer[0];
+    }
+
+    //
+    // send list header
+
+    if ( is_encrypted )
+    {
+        s = generateNonce(nonce, AES_GCM_NONCE_SIZE);
+        if ( s != 0 )
+        {
+            EPrintP("Generating Nonce failed! (0x%x)\n", s);
+            goto exit;
+        }
+        memcpy(gBuffer, nonce, AES_GCM_NONCE_SIZE);
+    }
+
+    list_header.data_size = (uint64_t)entries_size;
+    list_header.parts_block_size = enc_block_buffer_size;
+    list_header.parts_count = enc_parts;
+    list_header.parts_rest = ( is_encrypted ) ? ( enc_rest ? AES_GCM_PREFIX_SIZE + enc_rest : 0 ) : enc_rest;
+    list_header.entry_count = entry_count;
+    header_size = (uint32_t)saveFsListHeader(gBuffer_header_ptr, gBuffer_rest_size, &list_header);
+    if ( header_size == 0 )
+    {
+        EPrintP("Saving list header failed! (0x%x)\n", -1);
+        s = -1;
+        goto exit;
+    }
+    printf("list header: 0x%x entries, 0x%zx bytes\n", entry_count, entries_size);
+
+    if ( is_encrypted )
+    {
+        enc_size = gBuffer_rest_size;
+        s = encryptData(
+            gBuffer_header_ptr, 
+            header_size, 
+            &gBuffer_header_ptr, 
+            &enc_size, 
+            nonce, 
+            AES_GCM_NONCE_SIZE,
+            &gBuffer[AES_GCM_NONCE_SIZE],
+            AES_GCM_TAG_SIZE,
+            NULL,
+            0
+        );
+        if ( s != 0 )
+        {
+            EPrintP("\nEncrypting list header failed! (0x%x)\n", s);
+            goto exit;
+        }
+        send_size = AES_GCM_PREFIX_SIZE + enc_size;
+    }
+    else
+    {
+        send_size = header_size;
+    }
+
+    bytes_sent = send(sock, (char*)gBuffer, (int)send_size, 0);
+    if ( bytes_sent < 0 )
+    {
+        errsv = getLastSError();
+        EPrintP("Send list header failed! (0x%x)\n", errsv);
+        s = -1;
+        goto exit;
+    }
+
+    s = receiveAnswer(&answer, sock, is_encrypted);
+    if ( s != 0 )
+    {
+        goto exit;
+    }
+
+    //
+    // send entry blocks
+
+    block_buffer_size = ( entries_size > enc_data_max_size ) 
+                        ? enc_block_buffer_size 
+                        : ( is_encrypted ? AES_GCM_PREFIX_SIZE : 0 ) + entries_size;
+    block_buffer = (uint8_t*)malloc(block_buffer_size);
+    if ( block_buffer == NULL )
+    {
+        EPrintP("malloc list buffer failed! (0x%x)\n", getLastError());
+        s = -1;
+        goto exit;
+    }
+
+    data_offset = 0;
+    for ( enc_part_i = 0; enc_part_i <= enc_parts; enc_part_i++ )
+    {
+        uint32_t read_size = ( enc_part_i < enc_parts ) ? enc_data_max_size : enc_rest;
+        size_t block_size;
+
+        if ( read_size == 0 )
+            break;
+
+        memset(block_buffer, 0, block_buffer_size);
+        data_ptr = ( is_encrypted ) ? &block_buffer[AES_GCM_PREFIX_SIZE] : block_buffer;
+        memcpy(data_ptr, &entries[data_offset], read_size);
+
+        if ( is_encrypted )
+        {
+            FsAad aad = { 
+                .part_index = enc_part_i,
+                .part_count = enc_parts
+            };
+
+            s = generateNonce(nonce, AES_GCM_NONCE_SIZE);
+            if ( s != 0 )
+            {
+                EPrintP("Generating Nonce failed! (0x%x)\n", s);
+                goto exit;
+            }
+            memcpy(block_buffer, nonce, AES_GCM_NONCE_SIZE);
+
+            data_rest_size = (uint32_t)(block_buffer_size - AES_GCM_PREFIX_SIZE);
+            s = encryptData(
+                data_ptr, 
+                read_size, 
+                &data_ptr, 
+                &data_rest_size, 
+                nonce, 
+                AES_GCM_NONCE_SIZE,
+                &block_buffer[AES_GCM_NONCE_SIZE], 
+                AES_GCM_TAG_SIZE,
+                (uint8_t*)&aad,
+                FS_AAD_SIZE
+            );
+            if ( s != 0 )
+            {
+                EPrintP("\nEncrypting list data failed! (0x%x)\n", s);
+                goto exit;
+            }
+            block_size = AES_GCM_PREFIX_SIZE + data_rest_size;
+        }
+        else
+        {
+            block_size = read_size;
+        }
+
+        s = sendBlockChunks(sock, block_buffer, block_size, &data_bytes_sent, enc_full_size);
+        if ( s != 0 )
+        {
+            goto exit;
+        }
+
+        s = receiveAnswer(&answer, sock, is_encrypted);
+        if ( s != 0 )
+        {
+            goto exit;
+        }
+
+        data_offset += read_size;
+    }
+
+exit:
+    printf("\n\n");
+    if ( block_buffer != NULL )
+        free(block_buffer);
+    
+    memset(&key_header, 0, sizeof(key_header));
+    
+    if ( flags & FLAG_AES_KEY_WRAP )
+    {
+        if ( has_transaction_secret )
+            generateAESKey(transaction_secret, AES_SECRET_SIZE);
+    }
+
+    FLeave();
+    return s;
 }
 
 int loadBlockIntoBuffer(
@@ -934,6 +1301,188 @@ int receiveAnswer(PFsAnswer answer, SOCKET sock, bool is_encrypted)
     }
     
 clean:
+    FLeave();
+    return s;
+}
+
+int runRequestClient(int argc, char** argv, int start_i, SOCKET sock, uint16_t flags, char* out_dir)
+{
+    FEnter();
+
+    int s = 0;
+    int i;
+    int errsv;
+    sendlen_t bytes_sent;
+
+    FsKeyHeader key_header;
+    FsReqHeader req_header;
+    FsAnswer answer;
+
+    bool is_encrypted = IS_ENCRYPTED(flags);
+    uint8_t base_secret[AES_SECRET_SIZE];
+
+    char paths[REQ_PATH_MAX_SIZE];
+    uint16_t paths_ln = 0;
+    uint16_t path_count = 0;
+    size_t path_ln;
+
+    char out_full[MAX_PATH];
+
+    uint32_t enc_size;
+    uint32_t header_size;
+    size_t send_size;
+    uint8_t* header_ptr = NULL;
+    uint32_t header_rest_size;
+    uint8_t nonce[AES_GCM_NONCE_SIZE];
+
+    memset(&key_header, 0, sizeof(key_header));
+    memset(&req_header, 0, sizeof(req_header));
+    memset(base_secret, 0, AES_SECRET_SIZE);
+    memset(paths, 0, REQ_PATH_MAX_SIZE);
+    memset(out_full, 0, MAX_PATH);
+
+    //
+    // resolve the local target dir, createFilePath needs it absolute
+
+    if ( flags & FLAG_GET )
+    {
+        if ( !getFullPathName(out_dir, MAX_PATH, out_full, NULL) )
+        {
+            s = getLastError();
+            EPrintP("Output dir \"%s\" not found! (0x%x)\n", out_dir, s);
+            goto clean;
+        }
+        cropTrailingSlash(out_full);
+        printf("target dir: %s\n", out_full);
+    }
+
+    //
+    // collect the requested paths as a NUL separated blob
+
+    for ( i = start_i; i < argc; i++ )
+    {
+        path_ln = strlen(argv[i]);
+        if ( paths_ln + path_ln + 1 >= REQ_PATH_MAX_SIZE )
+        {
+            s = -1;
+            EPrintP("Too many or too long request paths! (0x%x)\n", s);
+            goto clean;
+        }
+        memcpy(&paths[paths_ln], argv[i], path_ln);
+        paths_ln += (uint16_t)(path_ln + 1); // keep the terminating 0
+        path_count++;
+    }
+    if ( path_count == 0 )
+    {
+        // a list request without a path means the share root
+        paths[0] = 0;
+        paths_ln = 1;
+        path_count = 1;
+    }
+
+    //
+    // send RSA encrypted key header (transaction AES secret)
+
+    if ( is_encrypted )
+    {
+        s = sendKeyHeader(sock, flags, &key_header);
+        if ( s != 0 )
+            goto clean;
+        memcpy(base_secret, key_header.secret, AES_SECRET_SIZE);
+    }
+
+    //
+    // send request header
+
+    memset(gBuffer, 0, BUFFER_SIZE);
+    if ( is_encrypted )
+    {
+        s = generateNonce(nonce, AES_GCM_NONCE_SIZE);
+        if ( s != 0 )
+        {
+            EPrintP("Generating Nonce failed! (0x%x)\n", s);
+            goto clean;
+        }
+        memcpy(gBuffer, nonce, AES_GCM_NONCE_SIZE);
+        header_ptr = &gBuffer[AES_GCM_PREFIX_SIZE];
+        header_rest_size = BUFFER_SIZE - AES_GCM_PREFIX_SIZE;
+    }
+    else
+    {
+        header_ptr = &gBuffer[0];
+        header_rest_size = BUFFER_SIZE;
+    }
+
+    req_header.op = ( flags & FLAG_GET ) ? FS_OP_GET : FS_OP_LIST;
+    req_header.block_size = enc_block_buffer_size;
+    req_header.flags = flags & (FLAG_RECURSIVE|FLAG_CHECK_FILE_HASH|FLAG_FLAT_COPY);
+    req_header.path_count = path_count;
+    req_header.path_ln = paths_ln;
+    req_header.path = paths;
+    header_size = (uint32_t)saveFsReqHeader(header_ptr, header_rest_size, &req_header);
+    if ( header_size == 0 )
+    {
+        s = -1;
+        EPrintP("Saving request header failed! (0x%x)\n", s);
+        goto clean;
+    }
+    printf("request:\n");
+    printFsReqHeader(&req_header, "  ");
+
+    if ( is_encrypted )
+    {
+        enc_size = header_rest_size;
+        s = encryptData(
+            header_ptr, 
+            header_size, 
+            &header_ptr, 
+            &enc_size, 
+            nonce, 
+            AES_GCM_NONCE_SIZE,
+            &gBuffer[AES_GCM_NONCE_SIZE],
+            AES_GCM_TAG_SIZE,
+            NULL,
+            0
+        );
+        if ( s != 0 )
+        {
+            EPrintP("\nEncrypting request header failed! (0x%x)\n", s);
+            goto clean;
+        }
+        send_size = AES_GCM_PREFIX_SIZE + enc_size;
+    }
+    else
+    {
+        send_size = header_size;
+    }
+
+    bytes_sent = send(sock, (char*)gBuffer, (int)send_size, 0);
+    if ( bytes_sent < 0 )
+    {
+        errsv = getLastSError();
+        EPrintP("Send request header failed! (0x%x)\n", errsv);
+        s = -1;
+        goto clean;
+    }
+
+    s = receiveAnswer(&answer, sock, is_encrypted);
+    if ( s != 0 )
+    {
+        goto clean;
+    }
+    printf("\n");
+
+    //
+    // receive what the server sends back
+
+    s = runRecvLoop(sock, out_full, NULL, flags, KEY_MODE_AES, base_secret);
+
+clean:
+    memset(&key_header, 0, sizeof(key_header));
+    memset(base_secret, 0, AES_SECRET_SIZE);
+    if ( is_encrypted )
+        delete_AESKey();
+
     FLeave();
     return s;
 }

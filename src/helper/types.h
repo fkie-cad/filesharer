@@ -39,12 +39,4 @@
 //#endif
 //#endif
 
-#define WIN_PARAM_IDENTIFIER ('/')
-#define LIN_PARAM_IDENTIFIER ('-')
-#if defined(_WIN32)
-#define PARAM_IDENTIFIER WIN_PARAM_IDENTIFIER
-#elif defined(_LINUX)
-#define PARAM_IDENTIFIER LIN_PARAM_IDENTIFIER
-#endif
-
 #endif

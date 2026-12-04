@@ -59,6 +59,7 @@ int parseParams(
     ADDRESS_FAMILY* family, 
     char** key_path, 
     uint32_t* block_size, 
+    char** out_dir,
     int* start_i
 );
 
@@ -70,7 +71,8 @@ int checkParams(
     char* ip, 
     char* port, 
     ADDRESS_FAMILY family, 
-    char* key_path
+    char* key_path,
+    char* out_dir
 );
 
 void printUsage();
@@ -84,7 +86,8 @@ int runClient(
     uint32_t block_size,
     SOCKET sock,
     PADDRINFOA addr_info,
-    uint16_t flags
+    uint16_t flags,
+    char* out_dir
 );
 
 int runServer(
@@ -115,6 +118,8 @@ int __cdecl main(int argc, char* argv[])
     char full_key_path[MAX_PATH];
 
     uint32_t block_size = STD_BLOCK_SIZE;
+    
+    char* out_dir = ".";
 
     int start_i = 1;
 
@@ -133,14 +138,14 @@ int __cdecl main(int argc, char* argv[])
         return 0;
     }
 
-    s = parseParams(argc, argv, &flags, &ip, &port, &family, &key_path, &block_size, &start_i);
+    s = parseParams(argc, argv, &flags, &ip, &port, &family, &key_path, &block_size, &out_dir, &start_i);
     if ( s != 0 )
     {
         printUsage();
         return -1;
     }
     
-    s = checkParams(argc, argv, start_i, flags, ip, port, family, key_path);
+    s = checkParams(argc, argv, start_i, flags, ip, port, family, key_path, out_dir);
     if ( s != 0 )
     {
         printUsage();
@@ -214,7 +219,8 @@ int __cdecl main(int argc, char* argv[])
             block_size,
             sock,
             addr_info,
-            flags
+            flags,
+            out_dir
         );
     }
 
@@ -228,10 +234,17 @@ clean:
     return s;
 }
 
+static int parseIpFamily(const char* ip, ADDRESS_FAMILY* family)
+{
+    if ( strstr(ip, ".") != NULL )
+        *family = AF_INET;
+    else if ( strstr(ip, ":") != NULL )
+        *family = AF_INET6;
+    else
+        return -1;
+    return 0;
+}
 
-//#define IS_1C_ARG(_a_) ( ( _a_[0] == LIN_PARAM_IDENTIFIER || _a_[0] == WIN_PARAM_IDENTIFIER ) && _a_[1] != 0 && _a_[2] == 0 )
-#define IS_1C_ARG(_a_, _v_) ( ( _a_[0] == LIN_PARAM_IDENTIFIER || _a_[0] == WIN_PARAM_IDENTIFIER ) && _a_[1] == _v_ && _a_[2] == 0 )
-#define IS_4C_ARG(_a_, _v_) ( ( _a_[0] == LIN_PARAM_IDENTIFIER || _a_[0] == WIN_PARAM_IDENTIFIER ) && _a_[1] == _v_[0] && _a_[2] == _v_[1] && _a_[3] == _v_[2] && _a_[4] == _v_[3] && _a_[5] == 0 )
 int parseParams(
     int argc, 
     char** argv, 
@@ -241,6 +254,7 @@ int parseParams(
     ADDRESS_FAMILY* family, 
     char** key_path, 
     uint32_t* block_size, 
+    char** out_dir,
     int* start_i
 )
 {
@@ -250,28 +264,33 @@ int parseParams(
     char* val1 = NULL;
     char* val2 = NULL;
     int ipv;
+    char** paths = NULL;
+    int paths_n = 0;
+    int k;
 
+    // non option args are collected and moved behind the options, 
+    // so options may follow the paths
+    paths = (char**)malloc(argc * sizeof(char*));
+    if ( paths == NULL )
+    {
+        s = -1;
+        EPrintP("Allocating path list failed! (0x%x)\n", s);
+        return s;
+    }
+    
     for ( i = *start_i; i < argc; i++ )
     {
         arg = argv[i];
-        val1 = ( i < argc - 1 ) ? argv[i+1] : NULL;
-        val2 = ( i < argc - 2 ) ? argv[i+2] : NULL;
 
-        //if ( !IS_1C_ARG(arg) )
-        //{
-        //    DPrint("Not an arg: %s\n", arg);
-        //    break;
-        //}
-        
         if ( IS_1C_ARG(arg, 'c') )
         {
             *flags |= FLAG_CHECK_FILE_HASH;
         }
         else if ( IS_1C_ARG(arg, 'm') )
         {
-            if ( val1 == NULL )
-                break;
-
+            val1 = GET_ARG_VALUE(argc, argv, i, 1);
+            BREAK_ON_NOT_A_VALUE(val1, s, "No mode given!");
+            
             if ( val1[0] == 's' && val1[1] == 0 )
                 *flags |= FLAG_SERVER;
             else if ( val1[0] == 'c' && val1[1] == 0 )
@@ -279,36 +298,30 @@ int parseParams(
 
             i++;
         }
-        else if ( IS_4C_ARG(arg, "recv") )
+        else if ( IS_4C_ARG(arg, 'recv') )
         {
-            if ( val1 == NULL )
-                break;
-
+            val1 = GET_ARG_VALUE(argc, argv, i, 1);
+            BREAK_ON_NOT_A_VALUE(val1, s, "No port given!");
+            
             *port = val1;
 
             *flags |= FLAG_SERVER;
 
             i++;
         }
-        else if ( IS_4C_ARG(arg, "send") )
+        else if ( IS_4C_ARG(arg, 'send') )
         {
-            if ( val1 == NULL || val2 == NULL )
-                break;
+            val1 = GET_ARG_VALUE(argc, argv, i, 1);
+            BREAK_ON_NOT_A_VALUE(val1, s, "No ip given!");
+            val2 = GET_ARG_VALUE(argc, argv, i, 2);
+            BREAK_ON_NOT_A_VALUE(val2, s, "No port given!");
 
             *ip = val1;
             *port = val2;
 
-            *flags |= FLAG_CLIENT;
+            *flags |= FLAG_CLIENT | FLAG_SEND;
 
-            if ( strstr(*ip, ".") != NULL )
-            {
-                *family = AF_INET;
-            }
-            else if ( strstr(*ip, ":") != NULL )
-            {
-                *family = AF_INET6;
-            }
-            else
+            if ( parseIpFamily(*ip, family) != 0 )
             {
                 s = -1;
                 EPrint(s, "Invalid ip address\n");
@@ -317,14 +330,55 @@ int parseParams(
                 
             i += 2;
         }
+        else if ( isArgOfType(arg, "share") )
+        {
+            val1 = GET_ARG_VALUE(argc, argv, i, 1);
+            BREAK_ON_NOT_A_VALUE(val1, s, "No port given!");
+
+            *port = val1;
+
+            *flags |= FLAG_SERVER | FLAG_SHARE;
+
+            i++;
+        }
+        else if ( isArgOfType(arg, "get") || isArgOfType(arg, "list") )
+        {
+            val1 = GET_ARG_VALUE(argc, argv, i, 1);
+            BREAK_ON_NOT_A_VALUE(val1, s, "No ip given!");
+            val2 = GET_ARG_VALUE(argc, argv, i, 2);
+            BREAK_ON_NOT_A_VALUE(val2, s, "No port given!");
+
+            *ip = val1;
+            *port = val2;
+
+            *flags |= FLAG_CLIENT | ( isArgOfType(arg, "get") ? FLAG_GET : FLAG_LIST );
+
+            if ( parseIpFamily(*ip, family) != 0 )
+            {
+                s = -1;
+                EPrint(s, "Invalid ip address\n");
+                break;
+            }
+
+            i += 2;
+        }
+        else if ( IS_1C_ARG(arg, 'o') )
+        {
+            val1 = GET_ARG_VALUE(argc, argv, i, 1);
+            BREAK_ON_NOT_A_VALUE(val1, s, "No out dir given!");
+
+            *out_dir = val1;
+
+            i++;
+        }
         else if ( IS_1C_ARG(arg, 'f') )
         {
             *flags |= FLAG_FLAT_COPY;
         }
         else if ( IS_1C_ARG(arg, 'k') )
         {
-            if ( val1 == NULL )
-                break;
+            val1 = GET_ARG_VALUE(argc, argv, i, 1);
+            BREAK_ON_NOT_A_VALUE(val1, s, "No key file given!");
 
             *key_path = val1;
             *flags |= FLAG_ENCRYPTED | FLAG_CHECK_FILE_HASH;
@@ -337,8 +391,8 @@ int parseParams(
         }
         else if ( IS_1C_ARG(arg, 's') )
         {
-            if ( val1 == NULL )
-                break;
+            val1 = GET_ARG_VALUE(argc, argv, i, 1);
+            BREAK_ON_NOT_A_VALUE(val1, s, "No block size given!");
 
             *block_size = strtoul(val1, NULL, 0);
 
@@ -346,10 +400,16 @@ int parseParams(
         }
         else if ( IS_1C_ARG(arg, 'v') )
         {
-            if ( val1 == NULL )
-                break;;
+            val1 = GET_ARG_VALUE(argc, argv, i, 1);
+            BREAK_ON_NOT_A_VALUE(val1, s, "No ip version given!");
+            
             if ( *ip != NULL )
-                break;
+            {
+                // the family is derived from the ip
+                // skipping
+                i++;
+                continue;
+            }
 
             ipv = (int)strtoul(val1, NULL, 0);
             if ( ipv == 4 )
@@ -363,21 +423,45 @@ int parseParams(
 
             i++;
         }
+        else if ( arg[0] == LIN_PARAM_IDENTIFIER || arg[0] == PARAM_IDENTIFIER )
+        {
+            s = -1;
+            EPrintP("Unknown option \"%s\"! (0x%x)\n", arg, s);
+            break;
+        }
         else
         {
-            //DPrint("Unknown arg: %s\n", arg);
-            break;
+            // a path, options may still follow
+            paths[paths_n++] = arg;
         }
     }
     
-    *start_i = i;
+    if ( s == 0 && i < argc )
+    {
+        // a branch stopped parsing without an error code
+        s = -1;
+        EPrintP("Invalid arg \"%s\"! (0x%x)\n", argv[i], s);
+    }
 
-    if ( *start_i >= argc ) 
+    if ( s == 0 )
+    {
+        // paths go to argv[start_i..argc), the options are already consumed
+        for ( k = 0; k < paths_n; k++ )
+            argv[argc - paths_n + k] = paths[k];
+        *start_i = argc - paths_n;
+    }
+    else
+    {
+        *start_i = i;
+    }
+    free(paths);
+
+    // a list request may come without a path
+    if ( *start_i >= argc && !(*flags & FLAG_LIST) ) 
         return -1;
+    
     return s;
 }
-#undef IS_1C_ARG
-#undef IS_4C_ARG
 
 int checkParams(
     int argc,
@@ -387,7 +471,8 @@ int checkParams(
     char* ip,
     char* port,
     ADDRESS_FAMILY family,
-    char* key_path
+    char* key_path,
+    char* out_dir
 )
 {
     int s = 0;
@@ -398,7 +483,14 @@ int checkParams(
     if ( !f || (f & (f - 1)) != 0 )
     {
         s = -1;
-        EPrint(s, "No valid mode set. Either set server (recv) or client (send|get) mode!\n");
+        EPrint(s, "No valid mode set. Either set server (recv|share) or client (send|get|list) mode!\n");
+    }
+
+    uint16_t op = flags & (FLAG_SEND|FLAG_GET|FLAG_LIST);
+    if ( (flags & FLAG_CLIENT) && ( !op || (op & (op - 1)) != 0 ) )
+    {
+        s = -1;
+        EPrint(s, "No valid client operation set. Either set send, get or list!\n");
     }
 
     if ( flags & FLAG_ENCRYPTED && key_path == NULL )
@@ -413,19 +505,35 @@ int checkParams(
             s = -1;
             EPrint(s, "No ip set!\n");
         }
-        if ( !fileExists(argv[start_i]) 
-            && !dirExists(argv[start_i]) )
+        if ( flags & FLAG_SEND )
         {
-            s = -1;
-            EPrint(s, "No (valid) path set!\n");
+            if ( start_i >= argc 
+                || ( !fileExists(argv[start_i]) && !dirExists(argv[start_i]) ) )
+            {
+                s = -1;
+                EPrint(s, "No (valid) path set!\n");
+            }
+        }
+        else if ( flags & FLAG_GET )
+        {
+            if ( start_i >= argc )
+            {
+                s = -1;
+                EPrint(s, "No remote path set!\n");
+            }
+            if ( out_dir == NULL || !dirExists(out_dir) )
+            {
+                s = -1;
+                EPrint(s, "No (valid) output dir set!\n");
+            }
         }
     }
     if ( flags & FLAG_SERVER )
     {
-        if ( !dirExists(argv[start_i]) )
+        if ( start_i >= argc || !dirExists(argv[start_i]) )
         {
             s = -1;
-            EPrint(s, "No (valid) receive dir set!\n");
+            EPrint(s, "No (valid) shared dir set!\n");
         }
     }
     if ( port == NULL )
@@ -446,22 +554,20 @@ int checkParams(
     return s;
 }
 
-void printUsage()
+void printVersion()
 {
-    printf("Usage: %s %csend <ip> <port>|%crecv <port> [%cv <version>] [%ck <path>] [%cc] [%cr] [%cf] [%cs <size>] <path> [...]\n",
-        APP_NAME, 
-        PARAM_IDENTIFIER, 
-        PARAM_IDENTIFIER, 
-        PARAM_IDENTIFIER, 
-        PARAM_IDENTIFIER, 
-        PARAM_IDENTIFIER, 
-        PARAM_IDENTIFIER, 
-        PARAM_IDENTIFIER, 
-        PARAM_IDENTIFIER);
-    
-    printf("\n");
     printf("Version: %s\n", APP_VERSION);
     printf("Last changed: %s\n", APP_LAST_CHANGED);
+}
+
+void printUsage()
+{
+    printf("Usage: %s %csend <ip> <port>|%crecv <port>|%cshare <port>|%cget <ip> <port>|%clist <ip> <port> "
+           "[%cv <version>] [%ck <path>] [%cc] [%cr] [%cf] [%co <dir>] [%cs <size>] <path> [...]\n",
+        APP_NAME, 
+        PARAM_IDENTIFIER, PARAM_IDENTIFIER, PARAM_IDENTIFIER, PARAM_IDENTIFIER, PARAM_IDENTIFIER, 
+        PARAM_IDENTIFIER, PARAM_IDENTIFIER, PARAM_IDENTIFIER, PARAM_IDENTIFIER, PARAM_IDENTIFIER, 
+        PARAM_IDENTIFIER, PARAM_IDENTIFIER);
 }
 
 void printHelp(void)
@@ -472,10 +578,16 @@ void printHelp(void)
     const char* key_type = "pem";
 #endif
 
+    printVersion();
+    printf("\n");
     printUsage();
+    printf("\n");
     printf("\nOptions\n");
     printf(" - %crecv: Start a receiving server on <port>.\n", PARAM_IDENTIFIER);
     printf(" - %csend: Start a sending client to <ip> on <port>).\n", PARAM_IDENTIFIER);
+    printf(" - %cshare: Start a server on <port> that receives and serves its dir.\n", PARAM_IDENTIFIER);
+    printf(" - %cget: Get one or more paths from a sharing server.\n", PARAM_IDENTIFIER);
+    printf(" - %clist: List the files a sharing server offers.\n", PARAM_IDENTIFIER);
     printf(" - %cv: IP version 4 (default) or 6.\n", PARAM_IDENTIFIER);
     printf(" - %ck: Path to an SSL key.%s file to encrypt or decrypt data. "
            "The server has to use the private key, the client the public key.\n", 
@@ -483,6 +595,7 @@ void printHelp(void)
     printf("\n");
     printf("Server only options:\n");
     printf(" - path: The existing target base directory, the shared files are stored in.\n");
+    printf(" - %cr : Share sub dirs as well. Only used in %cshare mode.\n", PARAM_IDENTIFIER, PARAM_IDENTIFIER);
     printf("\n");
     printf("Client only options:\n");
     printf(" - %cc : Check file hashes of transmitted files. Set by default, if transferred encrypted.\n", PARAM_IDENTIFIER);
@@ -494,6 +607,7 @@ void printHelp(void)
            "Has to be greater than 0x1000 and less than 0xFFFFFFFF. "
            "Defaults to 0x%x.\n",
            PARAM_IDENTIFIER, STD_BLOCK_SIZE);
+    printf(" - %co : Target directory for %cget. Defaults to the current dir.\n", PARAM_IDENTIFIER, PARAM_IDENTIFIER);
     printf(" - path : One or more paths to files or directories to be sent.\n");
     printf("\n");
     printf("Examples:\n");

@@ -235,68 +235,6 @@ int decryptKey(
     return s;
 }
 
-int encryptDataCBC(
-    uint8_t* plain,
-    uint32_t plain_ln,
-    uint8_t** encrypted,
-    uint32_t* encrypted_ln,
-    uint8_t* iv,
-    uint32_t iv_ln
-)
-{
-    int s = 0;
-    
-    s = AES_cbc_encrypt(
-        &aes_ctxt,
-        plain,
-        plain_ln,
-        encrypted,
-        (PULONG)encrypted_ln,
-        iv,
-        iv_ln
-    );
-    if ( s < 0 )
-    {
-#ifdef ERROR_PRINT
-        printf("ERROR: AES_encrypt failed!\n");
-#endif
-        return s;
-    }
-
-    return 0;
-}
-
-int decryptDataCBC(
-    uint8_t* encrypted,
-    uint32_t encrypted_ln,
-    uint8_t** plain,
-    uint32_t* plain_ln,
-    uint8_t* iv,
-    uint32_t iv_ln
-)
-{
-    int s = 0;
-
-    s = AES_cbc_decrypt(
-        &aes_ctxt,
-        encrypted,
-        encrypted_ln,
-        plain,
-        (PULONG)plain_ln,
-        iv,
-        iv_ln
-    );
-    if ( s < 0 )
-    {
-#ifdef ERROR_PRINT
-        printf("ERROR: AES_decrypt failed!\n");
-#endif
-        return s;
-    }
-
-    return 0;
-}
-
 int encryptData(
     uint8_t* plaintext,
     uint32_t plaintext_ln,

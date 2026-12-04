@@ -8,8 +8,31 @@ Compiles and runs under
 
 
 ## Version
-1.6.3  
-Last changed: 19.10.2026
+1.7.0  
+Last changed: 04.12.2026
+
+## Contents
+
+- [Version](#version)
+- [Contents](#contents)
+- [Requirements](#requirements)
+  - [Linux](#linux)
+  - [Windows](#windows)
+- [Build](#build)
+  - [Windows msbuild in normal or developer cmd](#windows-msbuild-in-normal-or-developer-cmd)
+  - [Runtime Errors (Windows)](#runtime-errors-windows)
+  - [Linux gcc](#linux-gcc)
+  - [Linux gcc plain](#linux-gcc-plain)
+- [Usage](#usage)
+- [Examples:](#examples)
+- [Sharing](#sharing)
+- [Performance](#performance)
+- [Encryption](#encryption)
+- [Integrity](#integrity)
+- [Create keys](#create-keys)
+- [Questions, bugs, problems, issues](#questions-bugs-problems-issues)
+- [COPYRIGHT, CREDITS & CONTACT](#copyright-credits-contact)
+
 
 
 ## Requirements
@@ -46,11 +69,15 @@ $ ./linuxBuild.sh [-t app] [-d|-r] [-h]
 ### Linux gcc plain
 ```bash
 $ mkdir build
-$ gcc -o build/FShare -Wl,-z,relro,-z,now -D_FILE_OFFSET_BITS=64 -Ofast src/fshare.c src/client.c src/server.c shared/collections/*.c shared/crypto/linux/*.c shared/files/Files.c shared/files/FilesL.c shared/net/sock.c shared/net/linSock.c src/FsHeader.c -Ishared -L/usr/lib -lssl -lcrypto 
+$ gcc -o build/FShare -Wl,-z,relro,-z,now -D_FILE_OFFSET_BITS=64 -Wall -pedantic -Wextra -Ofast -Werror=return-type -Werror=overflow -Werror=format -Wno-multichar  -DERROR_PRINT src/fshare.c src/client.c src/server.c src/collections/*.c src/crypto/linux/*.c src/files/Files.c src/files/FilesL.c src/net/sock.c src/net/linSock.c src/FsHeader.c src/Share.c -L/usr/lib -lssl -lcrypto
 ```
 
 `-L/usr/lib -lssl -lcrypto` may be placed behind -Ofast, if linking errors occur.
 Placing it at the end seems to be the most reliable option.
+
+Compiled on
+- ArchLinux
+- Debian
 
 The openssl libs may not be located in `/usr/lib` but in `/usr/lib/x86_64-linux-gnu`, so `-L/usr/lib` has to be changed in that case.
 
@@ -59,30 +86,46 @@ Use `clang` instead of `gcc` in Termux on Android.
 
 ## Usage
 ```bash
-Usage: FShare -recv <port>|-send <ip> <port> [-v <version>] [-k <path>] [-c] [-r] [-f] [-s <size>] <path> [...]
+Usage: FShare -recv <port>|-share <port>|-send <ip> <port>|-get <ip> <port>|-list <ip> <port> [-v <version>] [-k <path>] [-c] [-r] [-f] [-o <dir>] [-s <size>] <path> [...]
 ```
 
 **Options**
-- -recv: Start a receiving server on `<port>`.
+- -recv: Start a receiving server on `<port>`. Files may only be sent to it.
+- -share: Start a server on `<port>` that receives files and also serves its directory.
 - -send: Start a sending client to `<ip>` on `<port>`.
+- -get: Get one or more paths from a sharing server.
+- -list: List what a sharing server offers.
 - -v: IP version 4 (default) or 6.
 - -k: Path to an SSL key file to encrypt or decrypt data.
       The server has to use the private key, the client the public key.
 
 **Server only options:**
-- path: The existing target base directory, the shared files are stored in.
+- path: The existing base directory. Received files are stored in it,
+        and in `-share` mode it is also the shared directory.
+- -r : Share sub directories as well.
+       Without it only files directly in the base directory can be listed or fetched.
+       Only used in `-share` mode; it does not restrict incoming files.
 
 **Client only options:**
 - -c : Check file hashes of transmitted files. 
        Set by default, if transferred encrypted.
+       In `-get` mode the server is asked to include the hashes.
 - -r : Copy dirs recursively.
+       In `-get`/`-list` mode it asks the server to descend into sub directories.
+       The server caps this: 
+       if it does not share sub dirs (`-r`), the result stays flat.
 - -f : Flatten copied dirs to base dir. 
        Only used if /r is set.
+- -o : Target directory for `-get`. Defaults to the current directory.
 - -s : Maximum size of encrypted chunk. 
        Has to be greater than 0x1000 and less than 0xFFFFFFFF.
        Defaults to 0x100000.
-- path : One or more paths to files or directories to be sent.
-    
+       In `-get`/`-list` mode the serving side adopts this value.
+- path : One or more paths.
+         For `-send` local files or directories to be sent.
+         For `-get` and `-list` paths relative to the shared directory of the server.
+         `-list` may be called without a path to list the shared directory itself.
+         Use an explicit `.` as path to `-get` the whole shared directory.
 
 ## Examples:
 Run plain server with ipv4 listening on port 1234 and save files in "files/"
@@ -108,6 +151,45 @@ $ FShare -send 127.0.0.1 1234 -v 6 -c -k .ssl/pub.key -r files
 Obviously, if the server expects encrypted files (i.e. the `-k <path>` option is set), 
 the client has to send encrypted files (i.e. set the `-k <path>` option).
 
+Run a plain sharing server with ipv4 on port 1234, sharing "files/" and its sub dirs
+```bash
+$ FShare -share 1234 -r files/
+```
+
+List what it offers, including sub directories
+```bash
+$ FShare -list 127.0.0.1 1234 -r
+```
+
+Get two files from it into "downloads/"
+```bash
+$ FShare -get 127.0.0.1 1234 -o downloads/ report.pdf docs/notes.txt
+```
+
+Get a whole directory encrypted, recursively
+```bash
+$ FShare -get 127.0.0.1 1234 -k .ssl/pub.key -r -o downloads/ docs
+```
+
+
+## Sharing
+A `-share` server offers the base directory it was started with.
+Requested paths are relative to it and are resolved before they are checked,
+so symlinks and `..` cannot be used to leave it.
+Without `-r` only files directly in the base directory are reachable,
+with `-r` sub directories are part of the share as well.
+
+A requested directory is served with the files directly in it,
+  or with its whole tree if the client asks with `-r`.
+The server's `-r` is the limit: 
+  without it the client's `-r` is ignored
+  and only the shared directory itself can be listed or fetched.
+
+`-recv` stays a pure drop box.
+
+There is no client authentication.
+Anyone who can reach a `-share` server, and who has the public key if it runs encrypted,
+can read the shared directory.
 
 ## Performance
 Files are sent in chunks of 0x100000 byte blocks. 
@@ -126,8 +208,23 @@ Encryption is done by RSA (OAEP padding) and AES256 in GCM mode.
 An AES secret is randomly created for each file.
 The AES secret is encrypted with the public RSA key and sent to the server.
 Then the file header and data is sent over encrypted with the AES key.
-The client has to use a public RSA (Windows: .der, Linux: .pem) key to which the server owns the corresponding private (Windows: .der, Linux: .pem) key.
-The communication partners have to know each other's keys beforehand and obviously both of them have to provide a key or none of them.
+
+When a client fetches files (`-get`/`-list`), the data flows the other way,
+  but the client still creates the first AES secret and sends it RSA encrypted.
+That secret stays the transaction key.
+The server then creates a fresh AES secret for every file it sends and wraps it
+  with the transaction key instead of RSA, because the client owns no private key.
+Both sides switch back to the transaction key after each file,
+  so every file still gets its own independent key.
+
+Each of those key headers is bound to its position in the transaction
+  by using the key index as GCM auth data,
+  so a key header cannot be replayed or reordered.
+
+The client has to use a public RSA (Windows: .der, Linux: .pem) key 
+  to which the server owns the corresponding private (Windows: .der, Linux: .pem) key.
+The communication partners have to know each other's keys beforehand 
+  and obviously both of them have to provide a key or none of them.
 There is no key exchange happening like e.g. in TLS.  
 
 Currently, the private key has to be stored unencrypted as a file on the server system.  

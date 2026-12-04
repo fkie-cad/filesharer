@@ -18,10 +18,12 @@
 
 //#define FS_KEY_HEADER_BUFFER_SIZE (AES_SECRET_SIZE + AES_IV_SIZE)
 
-#define FS_TYPE_KEY_HEADER (0x005244485f59454b)
-#define FS_TYPE_FILE_HEADER (0x4F464E49454C4946)
-#define FS_TYPE_SIG_HEADER (0x525554414E474953)
-#define FS_TYPE_ANSWER (0x0000524557534E41)
+#define FS_TYPE_KEY_HEADER (0x005244485f59454b) // "KEY_HDR"
+#define FS_TYPE_FILE_HEADER (0x4F464E49454C4946) // "FILEINFO"
+#define FS_TYPE_SIG_HEADER (0x525554414E474953) // "SIGNATUR"
+#define FS_TYPE_ANSWER (0x0000524557534E41) // "ANSWER"
+#define FS_TYPE_REQ_HEADER (0x005244485F514552)  // "REQ_HDR"
+#define FS_TYPE_LIST_HEADER (0x4F464E495453494C) // "LISTINFO"
 
 //
 // RSA encrypted key header.
@@ -66,11 +68,11 @@ typedef struct FsFileHeader {
     const char* base_name;
     uint8_t* hash;
 } FsFileHeader, * PFsFileHeader;
-#if defined(_64BIT)
-#define FS_FILE_HEADER_MIN_SIZE (20)
-#else
-#define FS_FILE_HEADER_MIN_SIZE (1E)
-#endif
+// #if defined(_64BIT)
+// #define FS_FILE_HEADER_MIN_SIZE (0x22)
+// #else
+// #define FS_FILE_HEADER_MIN_SIZE (0x1E)
+// #endif
 
 typedef struct FsFileHeaderOffsets {
     uint16_t type;
@@ -132,6 +134,96 @@ void printFsFileHeader(
     char* prefix
 );
 
+//
+// Request header.
+// Sent by a get/list client in the protocol slot of a file header.
+// The paths are stored as a blob of path_count NUL separated relative paths.
+//
+
+#define FS_OP_LIST (0x1)
+#define FS_OP_GET (0x2)
+
+typedef struct FsReqHeader {
+    uint64_t type; // 00
+    uint32_t op; // 08
+    uint32_t block_size; // 0C
+    uint16_t flags; // 10
+    uint16_t path_count; // 12
+    uint16_t path_ln; // 14
+    const char* path; // 16
+} FsReqHeader, * PFsReqHeader;
+#define FS_REQ_HEADER_MIN_SIZE (0x16)
+
+typedef struct FsReqHeaderOffsets {
+    uint16_t type;
+    uint16_t op;
+    uint16_t block_size;
+    uint16_t flags;
+    uint16_t path_count;
+    uint16_t path_ln;
+    uint16_t path;
+} FsReqHeaderOffsets, * PFsReqHeaderOffsets;
+extern FsReqHeaderOffsets fs_req_header_offsets;
+
+size_t saveFsReqHeader(
+    uint8_t* buffer,
+    uint32_t buffer_size,
+    PFsReqHeader h
+);
+
+int loadFsReqHeader(
+    uint8_t* buffer,
+    size_t buffer_size,
+    PFsReqHeader h,
+    char* path,
+    uint16_t path_size
+);
+
+void printFsReqHeader(
+    PFsReqHeader h,
+    char* prefix
+);
+
+
+//
+// List header.
+// Sent by the server in the protocol slot of a file header.
+// The entry blob follows in the same block scheme as file data.
+// entry := uint64_t size | uint16_t path_ln | char path[path_ln]
+//
+
+typedef struct FsListHeader {
+    uint64_t type; // 00
+    uint64_t data_size; // 08
+    uint32_t parts_block_size; // 10
+    uint32_t parts_count; // 14
+    uint32_t parts_rest; // 18
+    uint32_t entry_count; // 1C
+} FsListHeader, * PFsListHeader;
+#define FS_LIST_HEADER_SIZE (0x20)
+#define FS_LIST_ENTRY_MIN_SIZE (0xA)
+
+typedef struct FsListHeaderOffsets {
+    uint16_t type;
+    uint16_t data_size;
+    uint16_t parts_block_size;
+    uint16_t parts_count;
+    uint16_t parts_rest;
+    uint16_t entry_count;
+} FsListHeaderOffsets, * PFsListHeaderOffsets;
+extern FsListHeaderOffsets fs_list_header_offsets;
+
+size_t saveFsListHeader(
+    uint8_t* buffer,
+    uint32_t buffer_size,
+    PFsListHeader h
+);
+
+int loadFsListHeader(
+    uint8_t* buffer,
+    size_t buffer_size,
+    PFsListHeader h
+);
 
 
 

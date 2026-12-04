@@ -88,30 +88,6 @@ int decryptKey(
     uint32_t* plain_ln
 );
 
-/**
- * Encrypt file header or data with AES
- */
-int encryptDataCBC(
-    uint8_t* plain,
-    uint32_t plain_ln,
-    uint8_t** encrypted,
-    uint32_t* encrypted_ln,
-    uint8_t* iv,
-    uint32_t iv_ln
-);
-
-/**
- * Decrypt file header or data with AES
- */
-int decryptDataCBC(
-    uint8_t* encrypted,
-    uint32_t encrypted_ln,
-    uint8_t** plain,
-    uint32_t* plain_ln,
-    uint8_t* iv,
-    uint32_t iv_ln
-);
-
 int encryptData(
     uint8_t* plaintext,
     uint32_t plaintext_ln,

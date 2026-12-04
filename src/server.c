@@ -30,8 +30,10 @@
 #include "crypto/crypto.h"
 #include "FsHeader.h"
 #include "flags.h"
+#include "transfer.h"
+#include "Share.h"
 
-#define CHECK_EXEC_TIME
+// #define CHECK_EXEC_TIME
 #ifdef CHECK_EXEC_TIME
 #include "helper/execTime.h"
 #endif
@@ -44,10 +46,12 @@
 #define DATA_STATE_KEY_HEADER (0x1)
 #define DATA_STATE_FILE_HEADER (0x2)
 #define DATA_STATE_FILE_DATA (0x3)
+#define DATA_STATE_DONE (0x4)
 
 #define KEY_HEADER_BUFFER_SIZE (0x100)
 #define BASE_NAME_MAX_SIZE (0x200)
 #define SUB_DIR_MAX_SIZE (0x200)
+#define REQ_PATH_MAX_SIZE (0x800)
 
 
 typedef struct _CONN_CTXT {
@@ -55,6 +59,11 @@ typedef struct _CONN_CTXT {
     uint32_t result;
     int data_state;
     bool is_encrypted;
+    uint16_t flags;
+    uint8_t key_mode;
+    uint32_t key_header_index; // aad of the next AES wrapped key header
+    char* share_root; // NULL if not sharing
+    uint8_t base_secret[AES_SECRET_SIZE]; // transaction key of a get/list transaction
 } CONN_CTXT, *PCONN_CTXT;
 
 typedef struct _CONN_FILE {
@@ -62,6 +71,10 @@ typedef struct _CONN_FILE {
     uint8_t *file_buffer;
     uint32_t file_buffer_ln;
     FILE* fp;
+    uint8_t* mem_sink; // listing target instead of fp
+    size_t mem_sink_size;
+    size_t mem_sink_offset;
+    uint32_t entry_count;
 } CONN_FILE, *PCONN_FILE;
 
 typedef struct _RECV_DATA {
@@ -103,9 +116,15 @@ int writeBlockToFile(
     SOCKET ClientSocket,
     uint8_t* file_buffer,
     uint32_t* buffer_size,
-    FILE* fp,
+    PCONN_FILE conn_file,
     uint32_t part_index, 
     uint32_t part_count
+);
+
+int handleRequest(
+    PCONN_CTXT conn_ctxt,
+    uint8_t* data_ptr,
+    size_t data_size
 );
 
 int sendAnswer(
@@ -177,16 +196,30 @@ int runServer(
     }
     cropTrailingSlash(full_path);
     printf("target dir: %s\n\n", full_path);
-    
+    if ( flags & FLAG_SHARE )
+        printf("sharing: %s\n\n", (flags&FLAG_RECURSIVE) ? "dir and sub dirs" : "dir only");
 
-
+#if defined(_LINUX)
+    // A restarted server would otherwise fail to bind
+    // while connections of the previous session are still in TIME_WAIT.
+    int reuse_addr = 1;
+    s = setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, (char*)&reuse_addr, sizeof(reuse_addr));
+    if ( s == SOCKET_ERROR )
+    {
+        s = getLastSError();
+        EPrintP("setsockopt SO_REUSEADDR failed! (0x%x)\n", s);
+        goto clean;
+    }
+#endif
+//#if defined(_WIN32)
 //    int iOptval = 1;
-//    s = setsockopt(listenSocket, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (char*)&iOptval, sizeof(iOptval));
+//    s = setsockopt(sock, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (char*)&iOptval, sizeof(iOptval));
 //    if ( s == SOCKET_ERROR)
 //    {
 //        printf("ERROR (0x%x): setsockopt for SO_EXCLUSIVEADDRUSE failed.\n", WSAGetLastError());
 //        return -1;
 //    }
+//#endif
 
 
     //
@@ -240,26 +273,15 @@ int handleConnection(SOCKET ListenSocket, char* rec_dir, uint16_t flags)
     FEnter();
     int le;
     int s = 0;
-    
-    CONN_CTXT conn_ctxt = { 0 };
-    conn_ctxt.is_encrypted = IS_ENCRYPTED(flags);
-    conn_ctxt.client_socket = INVALID_SOCKET;
+
+    SOCKET client_socket = INVALID_SOCKET;
     SOCKADDR_STORAGE addr;
     socklen_t addr_ln = (socklen_t)sizeof(SOCKADDR_STORAGE);
-    
-    RECV_DATA recv_data = { 0 };
-    CONN_FILE conn_file = { 0 };
-    
-    conn_ctxt.data_state = (conn_ctxt.is_encrypted) ? DATA_STATE_KEY_HEADER : DATA_STATE_FILE_HEADER;
-    FsKeyHeader key_header;
-    FsFileHeader file_header;
-    // gets a pointer in file_header, so it has to survive the handleData stack
-    uint8_t hash[SHA256_BYTES_LN];
-    
+
     // Accept a client socket
     printf("waiting for connection...\n");
-    conn_ctxt.client_socket = accept(ListenSocket, (PSOCKADDR)&addr, &addr_ln);
-    if ( conn_ctxt.client_socket == INVALID_SOCKET )
+    client_socket = accept(ListenSocket, (PSOCKADDR)&addr, &addr_ln);
+    if ( client_socket == INVALID_SOCKET )
     {
         le = getLastSError();
         printf("  accept failed with error: 0x%x\n", le);
@@ -271,25 +293,77 @@ int handleConnection(SOCKET ListenSocket, char* rec_dir, uint16_t flags)
         printf("Connected Client Info:\n");
         printSockAddr(&addr, (int)addr_ln);
     }
+
+    s = runRecvLoop(
+            client_socket, 
+            rec_dir, 
+            (flags&FLAG_SHARE) ? rec_dir : NULL, 
+            flags, 
+            KEY_MODE_RSA, 
+            NULL
+        );
+
+    shutdown(client_socket, SD_BOTH);
+    closeSocket(&client_socket);
+
+    DPrint("running: 0x%x\n", running);
+    DPrint("s: 0x%x\n", s);
+    FLeave();
+    return s;
+}
+
+int runRecvLoop(
+    SOCKET sock, 
+    char* target_dir, 
+    char* share_root, 
+    uint16_t flags, 
+    uint8_t key_mode, 
+    uint8_t* base_secret
+)
+{
+    FEnter();
+    int le;
+    int s = 0;
+    reclen_t bytes_recv;
     
+    CONN_CTXT conn_ctxt = { 0 };
+    RECV_DATA recv_data = { 0 };
+    CONN_FILE conn_file = { 0 };
+
+    FsKeyHeader key_header;
+    FsFileHeader file_header;
+    // gets a pointer in file_header, so it has to survive the handleData stack
+    uint8_t hash[SHA256_BYTES_LN];
+
+    conn_ctxt.client_socket = sock;
+    conn_ctxt.is_encrypted = IS_ENCRYPTED(flags);
+    conn_ctxt.flags = flags;
+    conn_ctxt.key_mode = key_mode;
+    conn_ctxt.share_root = share_root;
+    if ( base_secret != NULL )
+        memcpy(conn_ctxt.base_secret, base_secret, AES_SECRET_SIZE);
+
+    conn_ctxt.data_state = (conn_ctxt.is_encrypted) ? DATA_STATE_KEY_HEADER : DATA_STATE_FILE_HEADER;
+
     memset(&file_header, 0, sizeof(file_header));
     memset(&key_header, 0, sizeof(key_header));
-    
-    // Receive from connected client until connection is closed
+
+    // Receive from the other side until the connection is closed
     do
     {
         memset(gBuffer, 0, BUFFER_SIZE);
         DPrint("Waiting for data.\n");
-        
-        conn_ctxt.result = recv(conn_ctxt.client_socket, (char*)gBuffer, BUFFER_SIZE, 0);
-        DPrint("result: 0x%x\n", conn_ctxt.result);
-        if ( conn_ctxt.result > 0 )
+
+        bytes_recv = recv(conn_ctxt.client_socket, (char*)gBuffer, BUFFER_SIZE, 0);
+        DPrint("result: 0x%x\n", (int)bytes_recv);
+        if ( bytes_recv > 0 )
         {
+            conn_ctxt.result = (uint32_t)bytes_recv;
             s = handleData(
                     &conn_ctxt, 
                     &key_header,
                     &file_header,
-                    rec_dir,
+                    target_dir,
                     &recv_data,
                     &conn_file,
                     hash
@@ -297,7 +371,7 @@ int handleConnection(SOCKET ListenSocket, char* rec_dir, uint16_t flags)
             if ( s != 0 )
                 goto clean;
         }
-        else if ( conn_ctxt.result == 0 )
+        else if ( bytes_recv == 0 )
         {
             printf("\n\n");
             printf("Closing connection ...\n");
@@ -305,7 +379,7 @@ int handleConnection(SOCKET ListenSocket, char* rec_dir, uint16_t flags)
         else
         {
             printf("\n\n");
-
+            
             le = getLastSError();
             checkReceiveError(le);
             
@@ -313,28 +387,19 @@ int handleConnection(SOCKET ListenSocket, char* rec_dir, uint16_t flags)
             goto clean;
         }
     }
-    while ( conn_ctxt.result > 0 );
+    while ( bytes_recv > 0 && conn_ctxt.data_state != DATA_STATE_DONE );
     
 clean:
-    shutdown(conn_ctxt.client_socket, SD_BOTH);
-    //if (result == SOCKET_ERROR)
-    //{
-    //    le = getLastSError();
-    //    printf("shutdown failed with error: %d\n", le);
-    //    s = -1;
-    //}
-
-    closeSocket(&conn_ctxt.client_socket);
-
     memset(&key_header, 0, sizeof(key_header));
-
+    memset(conn_ctxt.base_secret, 0, AES_SECRET_SIZE);
+    
     if ( conn_file.fp )
         fclose(conn_file.fp);
     if ( conn_file.file_buffer )
         free(conn_file.file_buffer);
-
-    DPrint("running: 0x%x\n", running);
-    DPrint("s: 0x%x\n", s);
+    if ( conn_file.mem_sink )
+        free(conn_file.mem_sink);
+    
     FLeave();
     return s;
 }
@@ -362,44 +427,127 @@ int handleData(
 
     if ( conn_ctxt->data_state == DATA_STATE_KEY_HEADER )
     {
-        memset(key_header, 0, sizeof(*key_header));
+    memset(key_header, 0, sizeof(*key_header));
 
         printf("Key header received: 0x%x\n", conn_ctxt->result);
 
-#ifdef _LINUX
-        // Somehow AES padding does not work with a new connection and old context, or cross os with more than one file.
-        // ERROR (0x6065064): EVP_DecryptFinal_ex failed when decrypting first file info header of new client connection.
-        clean_AES();
-        init_AES();
-#endif
-        
-                
-        buffer_ptr = (uint8_t*)key_header;
-//        result = sizeof(*key_header);
-        conn_ctxt->result = bytes_received; // openssl rsa wants plain buffer of encrypted size
-        DPrint("encrypted key header\n");
-        DPrintBytes(gBuffer, bytes_received);
-
-        s = decryptKey(
-            gBuffer, 
-            bytes_received, 
-            &buffer_ptr, 
-            &conn_ctxt->result
-        );
-        if ( s != 0 )
+        if ( conn_ctxt->key_mode == KEY_MODE_RSA )
         {
-            EPrintP("\nDecrypting key header failed! (0x%x)\n", s);
-            // can't really send an answer without decrypted key unless sending it unencrypted
-            //sendAnswer(1, FS_ERROR_DECRYPT_AES_KEY, bytes_received, ClientSocket, is_encrypted);
-            goto clean;
+#ifdef _LINUX
+            // Somehow AES padding does not work with a new connection and old context, or cross os with more than one file.
+            // ERROR (0x6065064): EVP_DecryptFinal_ex failed when decrypting first file info header of new client connection.
+            clean_AES();
+            init_AES();
+#endif
+
+            buffer_ptr = (uint8_t*)key_header;
+            conn_ctxt->result = bytes_received; // openssl rsa wants plain buffer of encrypted size
+            DPrint("encrypted key header\n");
+            DPrintBytes(gBuffer, bytes_received);
+
+            s = decryptKey(
+                gBuffer, 
+                bytes_received, 
+                &buffer_ptr, 
+                &conn_ctxt->result
+            );
+            if ( s != 0 )
+            {
+                EPrintP("\nDecrypting key header failed! (0x%x)\n", s);
+                goto clean;
+            }
         }
+        else
+        {
+            //
+            // The sender owns no private key, so the key header is AES wrapped
+            // with the still active transaction key.
+            //
+
+            uint8_t* nonce_ptr = gBuffer; // [0:11]
+            uint8_t* tag_ptr = &gBuffer[AES_GCM_NONCE_SIZE]; // [12:27]
+            data_ptr = &gBuffer[AES_GCM_PREFIX_SIZE]; // [28:]
+            data_size = conn_ctxt->result - AES_GCM_PREFIX_SIZE;
+            buffer_size = BUFFER_SIZE - AES_GCM_PREFIX_SIZE;
+
+            //
+            // Both messages have a fixed size, so there is nothing to guess:
+            // a key header carries its index as aad, an answer carries none.
+            //
+
+            if ( conn_ctxt->result == AES_GCM_PREFIX_SIZE + FS_ANSWER_SEND_SIZE )
+            {
+                // the sender ended the transaction with an error answer
+                FsAnswer end_answer;
+
+                s = decryptData(
+                    data_ptr, 
+                    data_size, 
+                    &data_ptr, 
+                    &buffer_size,
+                    nonce_ptr, 
+                    AES_GCM_NONCE_SIZE, 
+                    tag_ptr, 
+                    AES_GCM_TAG_SIZE,
+                    NULL,
+                    0
+                );
+                if ( s != 0 )
+                {
+                    EPrintP("\nDecrypting answer failed! (0x%x)\n", s);
+                    goto clean;
+                }
+
+                memset(&end_answer, 0, sizeof(end_answer));
+                loadFsAnswer(data_ptr, buffer_size, &end_answer);
+                printf("Sender ended the transaction (0x%x).\n", end_answer.code);
+                printFsAnswer(&end_answer, "  ");
+                conn_ctxt->data_state = DATA_STATE_DONE;
+                goto clean;
+            }
+
+            if ( conn_ctxt->result != AES_GCM_PREFIX_SIZE + FS_KEY_HEADER_SIZE )
+            {
+                EPrintP("\nUnexpected key header size 0x%x! (0x%x)\n", conn_ctxt->result, -1);
+                s = -1;
+                goto clean;
+            }
+
+            uint32_t key_aad = conn_ctxt->key_header_index;
+            s = decryptData(
+                data_ptr, 
+                data_size, 
+                &data_ptr, 
+                &buffer_size,
+                nonce_ptr, 
+                AES_GCM_NONCE_SIZE, 
+                tag_ptr, 
+                AES_GCM_TAG_SIZE,
+                (uint8_t*)&key_aad,
+                (uint32_t)sizeof(key_aad)
+            );
+            if ( s != 0 )
+            {
+                EPrintP("\nDecrypting key header failed! (0x%x)\n", s);
+                goto clean;
+            }
+            conn_ctxt->key_header_index++;
+
+            if ( buffer_size < FS_KEY_HEADER_SIZE )
+            {
+                EPrintP("\nDecrypted key header too short! (0x%x)\n", buffer_size);
+                s = -1;
+                goto clean;
+            }
+            memcpy(key_header, data_ptr, FS_KEY_HEADER_SIZE);
+        }
+
         DPrint("decrypted key header\n");
-        DPrintMemCol8(buffer_ptr, conn_ctxt->result, 0);
 
         if ( key_header->type != FS_TYPE_KEY_HEADER )
         {
             EPrintP("\nExpected key header, but got 0x%"PRIx64"! (0x%x)\n", key_header->type, s);
-            // can't really send an answer without decrypted key unless sending it unencrypted
+            s = -1;
             goto clean;
         }
 
@@ -413,11 +561,14 @@ int handleData(
         if ( s != 0 )
         {
             EPrintP("\nGenerating AES key failed! (0x%x)\n", s);
-            // can't really send an answer without generated key unless sending it unencrypted
-            //sendAnswer(1, FS_ERROR_GENERATE_AES_KEY, bytes_received, ClientSocket, is_encrypted);
             goto clean;
         }
-
+        
+        // The latest RSA wrapped key is the transaction key, 
+        // if a request follows instead of a file header.
+        if ( conn_ctxt->key_mode == KEY_MODE_RSA )
+            memcpy(conn_ctxt->base_secret, key_header->secret, AES_SECRET_SIZE);
+        
         // send header-received answer
         errsv = sendAnswer(1, FS_PACKET_SUCCESS, bytes_received, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
         if ( errsv != 0 )
@@ -429,8 +580,6 @@ int handleData(
     }
     else if ( conn_ctxt->data_state == DATA_STATE_FILE_HEADER )
     {
-        printf("File header received: 0x%x\n", conn_ctxt->result);
-
         memset(file_header, 0, sizeof(*file_header));
 
         conn_file->file_bytes_received = 0;
@@ -480,6 +629,95 @@ int handleData(
             data_size = conn_ctxt->result;
             buffer_size =conn_ctxt-> result;
         }
+
+                //
+        // the header slot carries a file header, a request or a listing
+
+        uint64_t header_type = ( buffer_size >= sizeof(uint64_t) ) ? MAKE_UINT64(data_ptr) : 0;
+        DPrint("header_type: 0x%"PRIx64"\n", header_type);
+
+        if ( header_type == FS_TYPE_REQ_HEADER )
+        {
+            s = handleRequest(conn_ctxt, data_ptr, buffer_size);
+            conn_ctxt->data_state = DATA_STATE_DONE;
+            goto clean;
+        }
+
+        if ( header_type == FS_TYPE_ANSWER )
+        {
+            FsAnswer end_answer;
+            memset(&end_answer, 0, sizeof(end_answer));
+            loadFsAnswer(data_ptr, (uint32_t)buffer_size, &end_answer);
+            printf("Server ended the transaction (0x%x).\n", end_answer.code);
+            printFsAnswer(&end_answer, "  ");
+            conn_ctxt->data_state = DATA_STATE_DONE;
+            goto clean;
+        }
+        
+        if ( header_type == FS_TYPE_LIST_HEADER )
+        {
+            FsListHeader list_header;
+            memset(&list_header, 0, sizeof(list_header));
+            printf("List header received: 0x%x\n", conn_ctxt->result);
+            
+            s = loadFsListHeader(data_ptr, buffer_size, &list_header);
+            if ( s != 0 )
+            {
+                EPrintP("\nList header too short! (0x%x)\n", s);
+                sendAnswer(4, FS_ERROR_WRONG_HEADER_SIZE, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
+                goto clean;
+            }
+            
+            // reuse the file header for the block bookkeeping
+            file_header->type = FS_TYPE_LIST_HEADER;
+            file_header->file_size = (size_t)list_header.data_size;
+            file_header->parts_block_size = list_header.parts_block_size;
+            file_header->parts_count = list_header.parts_count;
+            file_header->parts_rest = list_header.parts_rest;
+            file_header->hash_ln = 0;
+
+            if ( conn_ctxt->is_encrypted )
+                recv_data->data_full_size = ( list_header.parts_count * (size_t)list_header.parts_block_size ) + list_header.parts_rest;
+            else
+                recv_data->data_full_size = (size_t)list_header.data_size;
+            recv_data->nrBlocks = list_header.parts_count;
+            
+            buffer_size = ( list_header.parts_count > 0 ) 
+                        ? list_header.parts_block_size 
+                        : list_header.parts_rest;
+            if ( !buffer_size || list_header.data_size == 0 )
+            {
+                EPrintP("Empty listing! (0x%x)\n", -1);
+                sendAnswer(4, FS_ERROR_INVALID_SIZE, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
+                s = -1;
+                goto clean;
+            }
+            
+            conn_file->file_buffer = (uint8_t*)malloc(buffer_size);
+            conn_file->mem_sink = (uint8_t*)malloc((size_t)list_header.data_size);
+            if ( !conn_file->file_buffer || !conn_file->mem_sink )
+            {
+                EPrintP("Malloc listing buffer failed! (0x%x)\n", -1);
+                sendAnswer(4, FS_ERROR_ALLOC_FILE_BUFFER, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
+                s = -1;
+                goto clean;
+            }
+            conn_file->file_buffer_ln = buffer_size;
+            conn_file->mem_sink_size = (size_t)list_header.data_size;
+            conn_file->mem_sink_offset = 0;
+            conn_file->entry_count = list_header.entry_count;
+
+            errsv = sendAnswer(1, FS_PACKET_SUCCESS, bytes_received, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
+            if ( errsv != 0 )
+            {
+                goto clean;
+            }
+
+            conn_ctxt->data_state = DATA_STATE_FILE_DATA;
+            goto clean;
+        }
+
+        printf("File header received: 0x%x\n", conn_ctxt->result);
 
         s = loadFsFileHeader(data_ptr, buffer_size, file_header, base_name, BASE_NAME_MAX_SIZE, sub_dir, SUB_DIR_MAX_SIZE, hash, SHA256_BYTES_LN);
         if ( s != 0 )
@@ -598,7 +836,7 @@ int handleData(
             uint32_t part_index = file_header->parts_count - (recv_data->nrBlocks);
             DPrint("Writing block 0x%x\n", part_index);
             buffer_size = (uint32_t)file_header->parts_block_size;
-            s = writeBlockToFile(conn_ctxt->is_encrypted, conn_ctxt->client_socket, conn_file->file_buffer, &buffer_size, conn_file->fp, part_index, file_header->parts_count);
+            s = writeBlockToFile(conn_ctxt->is_encrypted, conn_ctxt->client_socket, conn_file->file_buffer, &buffer_size, conn_file, part_index, file_header->parts_count);
             if ( s != 0 )
                 goto clean;
             
@@ -621,7 +859,15 @@ int handleData(
             DPrint("Writing rest\n");
             uint32_t part_index = file_header->parts_count - recv_data->nrBlocks;
             buffer_size = (uint32_t)file_header->parts_rest;
-            s = writeBlockToFile(conn_ctxt->is_encrypted, conn_ctxt->client_socket, conn_file->file_buffer, &buffer_size, conn_file->fp, part_index, file_header->parts_count);
+            s = writeBlockToFile(
+                conn_ctxt->is_encrypted, 
+                conn_ctxt->client_socket, 
+                conn_file->file_buffer, 
+                &buffer_size, 
+                conn_file, 
+                part_index, 
+                file_header->parts_count
+            );
             if ( s != 0 )
                 goto clean;
 
@@ -645,39 +891,64 @@ int handleData(
 //            {
 //                goto clean;
 //            }
-            printf("\n");
-            printf("File received successfully\n");
-#ifdef CHECK_EXEC_TIME
-            int64_t d = timing_end("  ", t0);
-
-            //CHAR cmd[0x200] = { 0 };
-            //snprintf(cmd, 0x200, "echo 0x%x : %lld.%06lld s >> C:\\bin\\fs-speed-test.txt", file_header->parts_block_size,  (long long)(d / 1000000LL), (long long)(d % 1000000LL));
-            //system(cmd);
-#endif
-            
             if ( conn_file->file_buffer )
                 free(conn_file->file_buffer);
             conn_file->file_buffer = NULL;
 
-            // Close before calculating hash
-            if ( conn_file->fp ) // always true
-                fclose(conn_file->fp);
-            conn_file->fp = NULL;
-
-            if ( file_header->hash_ln > 0 )
+            if ( conn_file->mem_sink )
             {
-                if ( checkHash(file_path, file_header->hash) )
-                    printf("  Checking hash: correct.\n");
-                else
-                    printf("  Checking hash: ERROR!\n");
+                printf("\n\n");
+                printListing(conn_file->mem_sink, conn_file->mem_sink_offset, conn_file->entry_count);
+                free(conn_file->mem_sink);
+                conn_file->mem_sink = NULL;
+                conn_file->mem_sink_size = 0;
+                conn_file->mem_sink_offset = 0;
+            }
+            else
+            {
+                printf("\n");
+                printf("File received successfully\n");
+#ifdef CHECK_EXEC_TIME
+                // int64_t d = 
+                timing_end("  ", t0);
+
+                //CHAR cmd[0x200] = { 0 };
+                //snprintf(cmd, 0x200, "echo 0x%x : %lld.%06lld s >> C:\\bin\\fs-speed-test.txt", file_header->parts_block_size,  (long long)(d / 1000000LL), (long long)(d % 1000000LL));
+                //system(cmd);
+#endif
+
+                // Close before calculating hash
+                if ( conn_file->fp )
+                    fclose(conn_file->fp);
+                conn_file->fp = NULL;
+
+                if ( file_header->hash_ln > 0 )
+                {
+                    if ( checkHash(file_path, file_header->hash) )
+                        printf("  Checking hash: correct.\n");
+                    else
+                        printf("  Checking hash: ERROR!\n");
+                }
+            }
+
+            if ( conn_ctxt->key_mode == KEY_MODE_AES && conn_ctxt->is_encrypted )
+            {
+                // restore the transaction key for the next key header
+                s = generateAESKey(conn_ctxt->base_secret, AES_SECRET_SIZE);
+                if ( s != 0 )
+                {
+                    EPrintP("\nRestoring transaction key failed! (0x%x)\n", s);
+                    goto clean;
+                }
             }
 
             conn_ctxt->data_state = (conn_ctxt->is_encrypted) ? DATA_STATE_KEY_HEADER : DATA_STATE_FILE_HEADER;
             memset(key_header, 0, sizeof(*key_header)); 
 
-            // send "hash-correct" answer ??
-
-            printf("Ready for next\n");
+            // only a receiving server waits for whatever comes next,
+            // a get/list client follows the server's transaction
+            if ( conn_ctxt->flags & FLAG_SERVER )
+                printf("Ready for next\n");
             printf("\n");
         }
     }
@@ -963,7 +1234,7 @@ int writeBlockToFile(
     SOCKET ClientSocket,
     uint8_t* file_buffer,
     uint32_t* buffer_size,
-    FILE* fp,
+    PCONN_FILE conn_file,
     uint32_t part_index, 
     uint32_t part_count
 )
@@ -1018,11 +1289,26 @@ int writeBlockToFile(
     }
     DPrint("  buffer size: 0x%x\n", *buffer_size);
     
-    // write file block
-    errno = 0;
-    //fseek(fp, offset, SEEK_SET);
-    bytes_written = fwrite(data_ptr, 1, data_size, fp);
-    s = errno;
+    // write file block or append to the listing buffer
+    if ( conn_file->mem_sink != NULL )
+    {
+        if ( conn_file->mem_sink_offset + data_size > conn_file->mem_sink_size )
+        {
+            EPrintP("Listing overflow: 0x%zx + 0x%x > 0x%zx!\n", conn_file->mem_sink_offset, data_size, conn_file->mem_sink_size);
+            sendAnswer(4, FS_ERROR_INVALID_SIZE, 0, ClientSocket, is_encrypted);
+            return -1;
+        }
+        memcpy(&(conn_file->mem_sink)[conn_file->mem_sink_offset], data_ptr, data_size);
+        conn_file->mem_sink_offset += data_size;
+        bytes_written = data_size;
+        s = 0;
+    }
+    else
+    {
+        errno = 0;
+        bytes_written = fwrite(data_ptr, 1, data_size, conn_file->fp);
+        s = errno;
+    }
 
     if ( bytes_written != data_size )
     {
@@ -1032,15 +1318,190 @@ int writeBlockToFile(
             s = -1;
         return s;
     }
+
     DPrint("  block written\n");
     DPrint("  sending answer\n");
 
     // send file-block-received answer
     s = sendAnswer(2, FS_PACKET_SUCCESS, data_size, ClientSocket, is_encrypted);
-    //if ( s != 0 )
-    //{
-    //    return s;
-    //}
 
+    return s;
+}
+
+int handleRequest(PCONN_CTXT conn_ctxt, uint8_t* data_ptr, size_t data_size)
+{
+    FEnter();
+
+    int s = 0;
+    FsReqHeader req_header;
+    char req_paths[REQ_PATH_MAX_SIZE];
+    char full_path[MAX_PATH];
+    char* req_base_name = NULL;
+    uint8_t* entries = NULL;
+    size_t entries_size = 0;
+    uint32_t entry_count = 0;
+    uint16_t send_flags = 0;
+    size_t offset = 0;
+    size_t rel_ln;
+    uint16_t i;
+    const char* rel = NULL;
+    int allow_sub;
+
+    memset(&req_header, 0, sizeof(req_header));
+    memset(req_paths, 0, REQ_PATH_MAX_SIZE);
+    memset(full_path, 0, MAX_PATH);
+
+    if ( !IS_SHARING(conn_ctxt->flags) || conn_ctxt->share_root == NULL )
+    {
+        EPrintP("Not sharing! (0x%x)\n", -1);
+        sendAnswer(4, FS_ERROR_NOT_SHARING, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
+        s = -1;
+        goto clean;
+    }
+
+    s = loadFsReqHeader(data_ptr, data_size, &req_header, req_paths, REQ_PATH_MAX_SIZE);
+    if ( s != 0 )
+    {
+        EPrintP("Request header too short! (0x%x)\n", s);
+        sendAnswer(4, FS_ERROR_WRONG_HEADER_SIZE, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
+        goto clean;
+    }
+    printf("request received:\n");
+    printFsReqHeader(&req_header, "  ");
+
+    if ( req_header.op != FS_OP_GET && req_header.op != FS_OP_LIST )
+    {
+        EPrintP("Unknown request op 0x%x! (0x%x)\n", req_header.op, -1);
+        sendAnswer(4, FS_ERROR_WRONG_REQUEST, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
+        s = -1;
+        goto clean;
+    }
+
+    // do not trust the announced count, the blob is the truth
+    for ( offset = 0, i = 0; offset < req_header.path_ln; i++ )
+        offset += strlen(&req_paths[offset]) + 1;
+    if ( i != req_header.path_count )
+    {
+        EPrintP("Request path count mismatch: 0x%x != 0x%x! (0x%x)\n", i, req_header.path_count, -1);
+        sendAnswer(4, FS_ERROR_WRONG_REQUEST, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
+        s = -1;
+        goto clean;
+    }
+
+    if ( req_header.block_size >= BUFFER_SIZE )
+        setBlockSize(req_header.block_size);
+
+    // the sub dirs of the share are only reachable if the server allows it
+    allow_sub = ( conn_ctxt->flags & FLAG_RECURSIVE ) ? 1 : 0;
+
+    send_flags = (uint16_t)(conn_ctxt->flags & FLAG_ENCRYPTED) | FLAG_AES_KEY_WRAP;
+    if ( req_header.flags & FLAG_CHECK_FILE_HASH )
+        send_flags |= FLAG_CHECK_FILE_HASH;
+    if ( req_header.flags & FLAG_FLAT_COPY )
+        send_flags |= FLAG_FLAT_COPY;
+    if ( allow_sub && ( req_header.flags & FLAG_RECURSIVE ) )
+        send_flags |= FLAG_RECURSIVE;
+
+    // the request is accepted
+    s = sendAnswer(1, FS_PACKET_SUCCESS, req_header.path_count, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
+    if ( s != 0 )
+        goto clean;
+
+    if ( conn_ctxt->is_encrypted )
+        setTransactionSecret(conn_ctxt->base_secret, AES_SECRET_SIZE);
+
+    //
+    // serve every requested path
+
+    offset = 0;
+    for ( i = 0; i < req_header.path_count; i++ )
+    {
+        rel = &req_paths[offset];
+        rel_ln = strlen(rel);
+        offset += rel_ln + 1;
+
+        printf("\nrequested: \"%s\"\n", rel);
+
+        s = resolveSharePath(conn_ctxt->share_root, rel, full_path, MAX_PATH, allow_sub);
+        if ( s != 0 )
+        {
+            sendAnswer(4, FS_ERROR_PATH_FORBIDDEN, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
+            goto clean;
+        }
+        
+        // resolveSharePath only checks the requested path, not what is walked from it
+        if ( !allow_sub 
+            && dirExists(full_path) 
+            && strcmp(full_path, conn_ctxt->share_root) != 0 )
+        {
+            EPrintP("Sub dirs are not shared! (0x%x)\n", -1);
+            sendAnswer(4, FS_ERROR_PATH_FORBIDDEN, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
+            s = -1;
+            goto clean;
+        }
+        
+        if ( req_header.op == FS_OP_LIST )
+        {
+            if ( !dirExists(full_path) )
+            {
+                EPrintP("Listing needs a directory! (0x%x)\n", -1);
+                sendAnswer(4, FS_ERROR_PATH_NOT_FOUND, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
+                s = -1;
+                goto clean;
+            }
+
+            s = buildListing(
+                    conn_ctxt->share_root, 
+                    full_path, 
+                    allow_sub && ( req_header.flags & FLAG_RECURSIVE ), 
+                    &entries, 
+                    &entries_size, 
+                    &entry_count
+                );
+            if ( s != 0 )
+            {
+                sendAnswer(4, FS_ERROR_LIST_FAILED, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
+                goto clean;
+            }
+
+            s = sendListing(entries, entries_size, entry_count, conn_ctxt->client_socket, send_flags);
+            free(entries);
+            entries = NULL;
+            if ( s != 0 )
+                goto clean;
+        }
+        else if ( fileExists(full_path) )
+        {
+            getBaseName(full_path, strlen(full_path), &req_base_name);
+            s = sendFile(full_path, req_base_name, 0, 0, conn_ctxt->client_socket, send_flags);
+            if ( s != 0 )
+                goto clean;
+        }
+        else if ( dirExists(full_path) )
+        {
+            s = sendDir(full_path, conn_ctxt->client_socket, send_flags);
+            if ( s != 0 )
+                goto clean;
+        }
+        else
+        {
+            sendAnswer(4, FS_ERROR_PATH_NOT_FOUND, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
+            s = -1;
+            goto clean;
+        }
+    }
+    
+    printf("\nRequest served.\n");
+    
+clean:
+    if ( entries != NULL )
+        free(entries);
+    clearTransactionSecret();
+    memset(req_paths, 0, REQ_PATH_MAX_SIZE);
+    
+    // the end of the transaction, the client's recv returns 0
+    shutdown(conn_ctxt->client_socket, SD_SEND);
+    
+    FLeave();
     return s;
 }

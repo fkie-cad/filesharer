@@ -11,6 +11,11 @@
 #endif
 #endif
 
+#if defined(_MSC_VER)
+#define FINLINE static __forceinline
+#else
+#define FINLINE static inline __attribute__((always_inline))
+#endif
 
 
 //#if _WIN32 || _WIN64

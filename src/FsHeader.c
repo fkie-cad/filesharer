@@ -190,6 +190,155 @@ void printFsFileHeader(
         printf("%scheck_hash: %s\n", prefix, "disabled");
 }
 
+FsReqHeaderOffsets fs_req_header_offsets = {
+    .type = 0x00,
+    .op = 0x08,
+    .block_size = 0x0C,
+    .flags = 0x10,
+    .path_count = 0x12,
+    .path_ln = 0x14,
+    .path = 0x16
+};
+
+size_t saveFsReqHeader(
+    uint8_t* buffer,
+    uint32_t buffer_size,
+    PFsReqHeader h
+)
+{
+    uint64_t type = FS_TYPE_REQ_HEADER;
+    size_t req_size = (size_t)fs_req_header_offsets.path + h->path_ln;
+
+    if ( req_size > buffer_size )
+    {
+#ifdef ERROR_PRINT
+        printf("ERROR: Request header to big for predefined buffer!\n");
+#endif
+        return 0;
+    }
+    memset(buffer, 0, buffer_size);
+
+    memcpy(&buffer[fs_req_header_offsets.type], &type, sizeof(h->type));
+    memcpy(&buffer[fs_req_header_offsets.op], &(h->op), sizeof(h->op));
+    memcpy(&buffer[fs_req_header_offsets.block_size], &(h->block_size), sizeof(h->block_size));
+    memcpy(&buffer[fs_req_header_offsets.flags], &(h->flags), sizeof(h->flags));
+    memcpy(&buffer[fs_req_header_offsets.path_count], &(h->path_count), sizeof(h->path_count));
+    memcpy(&buffer[fs_req_header_offsets.path_ln], &(h->path_ln), sizeof(h->path_ln));
+    if ( h->path_ln > 0 )
+        memcpy(&buffer[fs_req_header_offsets.path], h->path, h->path_ln);
+
+    return req_size;
+}
+
+int loadFsReqHeader(
+    uint8_t* buffer,
+    size_t buffer_size,
+    PFsReqHeader h,
+    char* path,
+    uint16_t path_size
+)
+{
+    size_t expected_size;
+
+    memset(path, 0, path_size);
+
+    if ( buffer_size < fs_req_header_offsets.path )
+        return -1;
+
+    expected_size = (size_t)fs_req_header_offsets.path + *(uint16_t*)&buffer[fs_req_header_offsets.path_ln];
+    DPrint("expected_size: 0x%zx\n", expected_size);
+    if ( buffer_size < expected_size )
+        return -1;
+
+    memcpy(&(h->type), &buffer[fs_req_header_offsets.type], sizeof(h->type));
+    memcpy(&(h->op), &buffer[fs_req_header_offsets.op], sizeof(h->op));
+    memcpy(&(h->block_size), &buffer[fs_req_header_offsets.block_size], sizeof(h->block_size));
+    memcpy(&(h->flags), &buffer[fs_req_header_offsets.flags], sizeof(h->flags));
+    memcpy(&(h->path_count), &buffer[fs_req_header_offsets.path_count], sizeof(h->path_count));
+    memcpy(&(h->path_ln), &buffer[fs_req_header_offsets.path_ln], sizeof(h->path_ln));
+    // keep room for a terminating 0 of the last path
+    if ( h->path_ln >= path_size )
+        h->path_ln = path_size - 1;
+    memcpy(path, (char*)&buffer[fs_req_header_offsets.path], h->path_ln);
+    h->path = path;
+
+    return 0;
+}
+
+void printFsReqHeader(
+    PFsReqHeader h,
+    char* prefix
+)
+{
+    uint16_t i;
+    size_t offset = 0;
+
+    printf("%sop: %s\n", prefix, (h->op==FS_OP_LIST) ? "list" : ((h->op==FS_OP_GET) ? "get" : "unknown"));
+    printf("%sblock_size: 0x%x\n", prefix, h->block_size);
+    printf("%sflags: 0x%x\n", prefix, h->flags);
+    printf("%spath_count: 0x%x\n", prefix, h->path_count);
+    for ( i = 0; i < h->path_count && offset < h->path_ln; i++ )
+    {
+        printf("%spath: %s\n", prefix, &(h->path)[offset]);
+        offset += strlen(&(h->path)[offset]) + 1;
+    }
+}
+
+
+FsListHeaderOffsets fs_list_header_offsets = {
+    .type = 0x00,
+    .data_size = 0x08,
+    .parts_block_size = 0x10,
+    .parts_count = 0x14,
+    .parts_rest = 0x18,
+    .entry_count = 0x1C
+};
+
+size_t saveFsListHeader(
+    uint8_t* buffer,
+    uint32_t buffer_size,
+    PFsListHeader h
+)
+{
+    uint64_t type = FS_TYPE_LIST_HEADER;
+
+    if ( buffer_size < FS_LIST_HEADER_SIZE )
+    {
+#ifdef ERROR_PRINT
+        printf("ERROR: List header to big for predefined buffer!\n");
+#endif
+        return 0;
+    }
+    memset(buffer, 0, buffer_size);
+
+    memcpy(&buffer[fs_list_header_offsets.type], &type, sizeof(h->type));
+    memcpy(&buffer[fs_list_header_offsets.data_size], &(h->data_size), sizeof(h->data_size));
+    memcpy(&buffer[fs_list_header_offsets.parts_block_size], &(h->parts_block_size), sizeof(h->parts_block_size));
+    memcpy(&buffer[fs_list_header_offsets.parts_count], &(h->parts_count), sizeof(h->parts_count));
+    memcpy(&buffer[fs_list_header_offsets.parts_rest], &(h->parts_rest), sizeof(h->parts_rest));
+    memcpy(&buffer[fs_list_header_offsets.entry_count], &(h->entry_count), sizeof(h->entry_count));
+
+    return FS_LIST_HEADER_SIZE;
+}
+
+int loadFsListHeader(
+    uint8_t* buffer,
+    size_t buffer_size,
+    PFsListHeader h
+)
+{
+    if ( buffer_size < FS_LIST_HEADER_SIZE )
+        return -1;
+
+    memcpy(&(h->type), &buffer[fs_list_header_offsets.type], sizeof(h->type));
+    memcpy(&(h->data_size), &buffer[fs_list_header_offsets.data_size], sizeof(h->data_size));
+    memcpy(&(h->parts_block_size), &buffer[fs_list_header_offsets.parts_block_size], sizeof(h->parts_block_size));
+    memcpy(&(h->parts_count), &buffer[fs_list_header_offsets.parts_count], sizeof(h->parts_count));
+    memcpy(&(h->parts_rest), &buffer[fs_list_header_offsets.parts_rest], sizeof(h->parts_rest));
+    memcpy(&(h->entry_count), &buffer[fs_list_header_offsets.entry_count], sizeof(h->entry_count));
+
+    return 0;
+}
 
 FsSigHeaderOffsets fs_sig_header_offsets = {
     .type = 0,
