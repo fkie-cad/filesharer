@@ -262,7 +262,6 @@ int parseParams(
     int i;
     char* arg = NULL;
     char* val1 = NULL;
-    char* val2 = NULL;
     int ipv;
     char** paths = NULL;
     int paths_n = 0;
@@ -298,69 +297,50 @@ int parseParams(
 
             i++;
         }
-        else if ( IS_4C_ARG(arg, 'recv') )
+        else if ( isArgOfType(arg, "recv") )
         {
-            val1 = GET_ARG_VALUE(argc, argv, i, 1);
-            BREAK_ON_NOT_A_VALUE(val1, s, "No port given!");
-            
-            *port = val1;
-
             *flags |= FLAG_SERVER;
-
-            i++;
-        }
-        else if ( IS_4C_ARG(arg, 'send') )
-        {
-            val1 = GET_ARG_VALUE(argc, argv, i, 1);
-            BREAK_ON_NOT_A_VALUE(val1, s, "No ip given!");
-            val2 = GET_ARG_VALUE(argc, argv, i, 2);
-            BREAK_ON_NOT_A_VALUE(val2, s, "No port given!");
-
-            *ip = val1;
-            *port = val2;
-
-            *flags |= FLAG_CLIENT | FLAG_SEND;
-
-            if ( parseIpFamily(*ip, family) != 0 )
-            {
-                s = -1;
-                EPrint(s, "Invalid ip address\n");
-                break;
-            }
-                
-            i += 2;
         }
         else if ( isArgOfType(arg, "share") )
         {
+            *flags |= FLAG_SERVER | FLAG_SHARE;
+        }
+        else if ( isArgOfType(arg, "send") )
+        {
+            *flags |= FLAG_CLIENT | FLAG_SEND;
+        }
+        else if ( isArgOfType(arg, "get") )
+        {
+            *flags |= FLAG_CLIENT | FLAG_GET;
+        }
+        else if ( isArgOfType(arg, "list") )
+        {
+            *flags |= FLAG_CLIENT | FLAG_LIST;
+        }
+        else if ( IS_1C_ARG(arg, 'a') )
+        {
+            val1 = GET_ARG_VALUE(argc, argv, i, 1);
+            BREAK_ON_NOT_A_VALUE(val1, s, "No ip given!");
+
+            *ip = val1;
+
+            if ( parseIpFamily(*ip, family) != 0 )
+            {
+                s = -1;
+                EPrintP("Invalid ip address \"%s\"! (0x%x)\n", *ip, s);
+                break;
+            }
+
+            i++;
+        }
+        else if ( IS_1C_ARG(arg, 'p') )
+        {
             val1 = GET_ARG_VALUE(argc, argv, i, 1);
             BREAK_ON_NOT_A_VALUE(val1, s, "No port given!");
 
             *port = val1;
 
-            *flags |= FLAG_SERVER | FLAG_SHARE;
-
             i++;
-        }
-        else if ( isArgOfType(arg, "get") || isArgOfType(arg, "list") )
-        {
-            val1 = GET_ARG_VALUE(argc, argv, i, 1);
-            BREAK_ON_NOT_A_VALUE(val1, s, "No ip given!");
-            val2 = GET_ARG_VALUE(argc, argv, i, 2);
-            BREAK_ON_NOT_A_VALUE(val2, s, "No port given!");
-
-            *ip = val1;
-            *port = val2;
-
-            *flags |= FLAG_CLIENT | ( isArgOfType(arg, "get") ? FLAG_GET : FLAG_LIST );
-
-            if ( parseIpFamily(*ip, family) != 0 )
-            {
-                s = -1;
-                EPrint(s, "Invalid ip address\n");
-                break;
-            }
-
-            i += 2;
         }
         else if ( IS_1C_ARG(arg, 'o') )
         {
@@ -503,7 +483,7 @@ int checkParams(
         if ( ip == NULL )
         {
             s = -1;
-            EPrint(s, "No ip set!\n");
+            EPrintP("No ip set! Set it with %ca <ip>.\n", PARAM_IDENTIFIER);
         }
         if ( flags & FLAG_SEND )
         {
@@ -533,18 +513,18 @@ int checkParams(
         if ( start_i >= argc || !dirExists(argv[start_i]) )
         {
             s = -1;
-            EPrint(s, "No (valid) shared dir set!\n");
+            EPrintP("No (valid) shared dir set!\n");
         }
     }
     if ( port == NULL )
     {
         s = -1;
-        EPrint(s, "No port set!\n");
+        EPrintP("No port set! Set it with %cp <port>.\n", PARAM_IDENTIFIER);
     }
     if ( family != AF_INET && family != AF_INET6 )
     {
         s = -1;
-        EPrint(s, "Unknown ip version!\n");
+        EPrintP("Unknown ip version!\n");
     }
     if ( s != 0 )
     {
@@ -562,10 +542,11 @@ void printVersion()
 
 void printUsage()
 {
-    printf("Usage: %s %csend <ip> <port>|%crecv <port>|%cshare <port>|%cget <ip> <port>|%clist <ip> <port> "
-           "[%cv <version>] [%ck <path>] [%cc] [%cr] [%cf] [%co <dir>] [%cs <size>] <path> [...]\n",
+    printf("Usage: %s %crecv|%cshare|%csend|%cget|%clist [%ca <ip>] %cp <port> "
+           "[%cv <version>] [%ck <path>] [%cc] [%cr] [%cf] [%co <dir>] [%cs <size>] [<path> ...]\n",
         APP_NAME, 
         PARAM_IDENTIFIER, PARAM_IDENTIFIER, PARAM_IDENTIFIER, PARAM_IDENTIFIER, PARAM_IDENTIFIER, 
+        PARAM_IDENTIFIER, PARAM_IDENTIFIER, 
         PARAM_IDENTIFIER, PARAM_IDENTIFIER, PARAM_IDENTIFIER, PARAM_IDENTIFIER, PARAM_IDENTIFIER, 
         PARAM_IDENTIFIER, PARAM_IDENTIFIER);
 }
@@ -583,44 +564,60 @@ void printHelp(void)
     printUsage();
     printf("\n");
     printf("\nOptions\n");
-    printf(" - %crecv: Start a receiving server on <port>.\n", PARAM_IDENTIFIER);
-    printf(" - %csend: Start a sending client to <ip> on <port>).\n", PARAM_IDENTIFIER);
-    printf(" - %cshare: Start a server on <port> that receives and serves its dir.\n", PARAM_IDENTIFIER);
-    printf(" - %cget: Get one or more paths from a sharing server.\n", PARAM_IDENTIFIER);
-    printf(" - %clist: List the files a sharing server offers.\n", PARAM_IDENTIFIER);
-    printf(" - %cv: IP version 4 (default) or 6.\n", PARAM_IDENTIFIER);
-    printf(" - %ck: Path to an SSL key.%s file to encrypt or decrypt data. "
+    printf(" - %crecv : Start a receiving server.\n", PARAM_IDENTIFIER);
+    printf(" - %cshare : Start a server that receives files and also serves its dir.\n", PARAM_IDENTIFIER);
+    printf(" - %csend : Send files to a server.\n", PARAM_IDENTIFIER);
+    printf(" - %cget : Get one or more paths from a sharing server.\n", PARAM_IDENTIFIER);
+    printf(" - %clist : List the files a sharing server offers.\n", PARAM_IDENTIFIER);
+    printf(" - %ca : The ip of the server. Required for clients, "
+           "optional for servers to restrict the listening address.\n", PARAM_IDENTIFIER);
+    printf(" - %cp : The port of the server.\n", PARAM_IDENTIFIER);
+    printf(" - %cv : IP version 4 (default) or 6. "
+           "Only needed without %ca, a given ip already sets the version.\n", PARAM_IDENTIFIER, PARAM_IDENTIFIER);
+    printf(" - %ck : Path to an SSL key.%s file to encrypt or decrypt data. "
            "The server has to use the private key, the client the public key.\n", 
            PARAM_IDENTIFIER, key_type);
     printf("\n");
     printf("Server only options:\n");
-    printf(" - path: The existing target base directory, the shared files are stored in.\n");
+    printf(" - path : The existing base dir. Received files are stored in it, "
+           "in %cshare mode it is also the shared dir.\n", PARAM_IDENTIFIER);
     printf(" - %cr : Share sub dirs as well. Only used in %cshare mode.\n", PARAM_IDENTIFIER, PARAM_IDENTIFIER);
     printf("\n");
     printf("Client only options:\n");
     printf(" - %cc : Check file hashes of transmitted files. Set by default, if transferred encrypted.\n", PARAM_IDENTIFIER);
     printf(" - %cr : Copy dirs recursively.\n", PARAM_IDENTIFIER);
     printf(" - %cf : Flatten copied dirs to base dir. "
-           "Only used if /r is set.\n",
-           PARAM_IDENTIFIER);
+           "Only used if %cr is set.\n",
+           PARAM_IDENTIFIER, PARAM_IDENTIFIER);
     printf(" - %cs : Maximum size of encrypted chunk. "
            "Has to be greater than 0x1000 and less than 0xFFFFFFFF. "
            "Defaults to 0x%x.\n",
            PARAM_IDENTIFIER, STD_BLOCK_SIZE);
     printf(" - %co : Target directory for %cget. Defaults to the current dir.\n", PARAM_IDENTIFIER, PARAM_IDENTIFIER);
-    printf(" - path : One or more paths to files or directories to be sent.\n");
+    printf(" - path : %csend: local files or dirs. %cget/%clist: paths relative to the shared dir, "
+           "\".\" for the shared dir itself.\n", 
+           PARAM_IDENTIFIER, PARAM_IDENTIFIER, PARAM_IDENTIFIER);
+    printf("\n");
+    printf("Options may be given in any order, also after the paths.\n");
     printf("\n");
     printf("Examples:\n");
-    printf(" - server: %s %crecv 1234 %cv 4 %ck keys%cpriv.%s files%c\n", 
+    printf(" - server: %s %cshare %cp 1234 %ck keys%cpriv.%s %cr files%c\n", 
         APP_NAME, 
         PARAM_IDENTIFIER, 
         PARAM_IDENTIFIER, 
         PARAM_IDENTIFIER, PATH_SEPARATOR, key_type, 
+        PARAM_IDENTIFIER, 
         PATH_SEPARATOR);
-    printf(" - client: %s %csend 127.0.0.1 1234 %cv 4 %ck keys%cpub.%s %cc file1 file2\n", 
+    printf(" - client: %s %ca 127.0.0.1 %cp 1234 %ck keys%cpub.%s %csend file1 file2\n", 
         APP_NAME, 
         PARAM_IDENTIFIER, 
         PARAM_IDENTIFIER, 
         PARAM_IDENTIFIER, PATH_SEPARATOR, key_type, 
         PARAM_IDENTIFIER);
+    printf(" - client: %s %ca 127.0.0.1 %cp 1234 %ck keys%cpub.%s %clist %cr\n", 
+        APP_NAME, 
+        PARAM_IDENTIFIER, 
+        PARAM_IDENTIFIER, 
+        PARAM_IDENTIFIER, PATH_SEPARATOR, key_type, 
+        PARAM_IDENTIFIER, PARAM_IDENTIFIER);
 }

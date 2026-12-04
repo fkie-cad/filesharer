@@ -8,7 +8,7 @@ Compiles and runs under
 
 
 ## Version
-1.7.0  
+2.0.0  
 Last changed: 04.12.2026
 
 ## Contents
@@ -86,16 +86,23 @@ Use `clang` instead of `gcc` in Termux on Android.
 
 ## Usage
 ```bash
-Usage: FShare -recv <port>|-share <port>|-send <ip> <port>|-get <ip> <port>|-list <ip> <port> [-v <version>] [-k <path>] [-c] [-r] [-f] [-o <dir>] [-s <size>] <path> [...]
+Usage: FShare -recv|-share|-send|-get|-list [-a <ip>] -p <port> [-v <version>] [-k <path>] [-c] [-r] [-f] [-o <dir>] [-s <size>] [<path> ...]
 ```
 
+Options may be given in any order, also after the paths.
+
 **Options**
-- -recv: Start a receiving server on `<port>`. Files may only be sent to it.
-- -share: Start a server on `<port>` that receives files and also serves its directory.
-- -send: Start a sending client to `<ip>` on `<port>`.
+- -recv: Start a receiving server. Files may only be sent to it.
+- -share: Start a server that receives files and also serves its directory.
+- -send: Send files to a server.
 - -get: Get one or more paths from a sharing server.
 - -list: List what a sharing server offers.
+- -a: The ip of the server.
+      Required for clients.
+      Optional for servers, where it restricts the address the server listens on.
+- -p: The port of the server.
 - -v: IP version 4 (default) or 6.
+      Only needed without `-a`, a given ip already determines the version.
 - -k: Path to an SSL key file to encrypt or decrypt data.
       The server has to use the private key, the client the public key.
 
@@ -130,22 +137,22 @@ Usage: FShare -recv <port>|-share <port>|-send <ip> <port>|-get <ip> <port>|-lis
 ## Examples:
 Run plain server with ipv4 listening on port 1234 and save files in "files/"
 ```bash
-$ FShare -recv 1234 files/
+$ FShare -recv -p 1234 files/
 ```
 
 Run encrypted server with ipv6 listening on port 1234 and save files in "files/"
 ```bash
-$ FShare -recv 1234 -v 6 -k .ssl/priv.key files/
+$ FShare -recv -p 1234 -v 6 -k .ssl/priv.key files/
 ```
 
 Run plain ipv4 client, sending files file1 and file2 and checking the hashes
 ```bash
-$ FShare -send 127.0.0.1 1234 -c file1 file2
+$ FShare -send -a 127.0.0.1 -p 1234 -c file1 file2
 ```
 
 Run encrypted ipv6 client, sending the directory "files" recursively
 ```bash
-$ FShare -send 127.0.0.1 1234 -v 6 -c -k .ssl/pub.key -r files
+$ FShare -send -a ::1 -p 1234 -k .ssl/pub.key -r files
 ```
 
 Obviously, if the server expects encrypted files (i.e. the `-k <path>` option is set), 
@@ -153,22 +160,22 @@ the client has to send encrypted files (i.e. set the `-k <path>` option).
 
 Run a plain sharing server with ipv4 on port 1234, sharing "files/" and its sub dirs
 ```bash
-$ FShare -share 1234 -r files/
+$ FShare -share -p 1234 -r files/
 ```
 
 List what it offers, including sub directories
 ```bash
-$ FShare -list 127.0.0.1 1234 -r
+$ FShare -list -a 127.0.0.1 -p 1234 -r
 ```
 
 Get two files from it into "downloads/"
 ```bash
-$ FShare -get 127.0.0.1 1234 -o downloads/ report.pdf docs/notes.txt
+$ FShare -get -a 127.0.0.1 -p 1234 -o downloads/ report.pdf docs/notes.txt
 ```
 
 Get a whole directory encrypted, recursively
 ```bash
-$ FShare -get 127.0.0.1 1234 -k .ssl/pub.key -r -o downloads/ docs
+$ FShare -get -a 127.0.0.1 -p 1234 -k .ssl/pub.key -r -o downloads/ docs
 ```
 
 

@@ -1,11 +1,18 @@
 # Change log
 
+## v2.0.0 - 2026/12/04
+- the address has its own options now.
+  `-send <ip> <port>` becomes `-send -a <ip> -p <port>`, `-recv <port>` becomes `-recv -p <port>`.
+- added -a on servers to restrict the listening address
+
 ## v1.7.0 - 2026/12/04
+- options may be given in any order, also after the paths
 - added -share server mode, serving its dir next to receiving
 - added -get and -list client modes
 - shared paths are restricted to the shared dir, sub dirs need -r
 - added -o to set the -get target dir
 - GCM auth data for key headers using the key index to bind their position in the transaction.
+- removed the unused AES CBC functions
 
 ## v1.6.3 - 2026/10/19
 - add file transfer time stop clocking
