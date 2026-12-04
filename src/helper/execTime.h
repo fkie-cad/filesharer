@@ -1,4 +1,4 @@
-#ifdef PRINT_EXEC_TIME
+#ifdef CHECK_EXEC_TIME
 #pragma once
 
 #include <stdio.h>
