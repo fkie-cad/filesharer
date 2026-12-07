@@ -429,8 +429,6 @@ int handleData(
     {
     memset(key_header, 0, sizeof(*key_header));
 
-        printf("Key header received: 0x%x\n", conn_ctxt->result);
-
         if ( conn_ctxt->key_mode == KEY_MODE_RSA )
         {
 #ifdef _LINUX
@@ -463,6 +461,14 @@ int handleData(
             // The sender owns no private key, so the key header is AES wrapped
             // with the still active transaction key.
             //
+            
+            // the data size below must not underflow
+            if ( conn_ctxt->result <= AES_GCM_PREFIX_SIZE )
+            {
+                EPrintP("\nMessage too short! (0x%x)\n", conn_ctxt->result);
+                s = -1;
+                goto clean;
+            }
 
             uint8_t* nonce_ptr = gBuffer; // [0:11]
             uint8_t* tag_ptr = &gBuffer[AES_GCM_NONCE_SIZE]; // [12:27]
@@ -471,11 +477,11 @@ int handleData(
             buffer_size = BUFFER_SIZE - AES_GCM_PREFIX_SIZE;
 
             //
-            // Both messages have a fixed size, so there is nothing to guess:
-            // a key header carries its index as aad, an answer carries none.
+            // A key header has a fixed size and carries its index as aad.
+            // Anything shorter can only be an answer, which carries none.
             //
 
-            if ( conn_ctxt->result == AES_GCM_PREFIX_SIZE + FS_ANSWER_SEND_SIZE )
+            if ( conn_ctxt->result < AES_GCM_PREFIX_SIZE + FS_KEY_HEADER_SIZE )
             {
                 // the sender ended the transaction with an error answer
                 FsAnswer end_answer;
@@ -541,7 +547,8 @@ int handleData(
             }
             memcpy(key_header, data_ptr, FS_KEY_HEADER_SIZE);
         }
-
+        
+        printf("Key header received: 0x%x\n", bytes_received);
         DPrint("decrypted key header\n");
 
         if ( key_header->type != FS_TYPE_KEY_HEADER )
@@ -1401,11 +1408,6 @@ int handleRequest(PCONN_CTXT conn_ctxt, uint8_t* data_ptr, size_t data_size)
         send_flags |= FLAG_FLAT_COPY;
     if ( allow_sub && ( req_header.flags & FLAG_RECURSIVE ) )
         send_flags |= FLAG_RECURSIVE;
-
-    // the request is accepted
-    s = sendAnswer(1, FS_PACKET_SUCCESS, req_header.path_count, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
-    if ( s != 0 )
-        goto clean;
 
     if ( conn_ctxt->is_encrypted )
         setTransactionSecret(conn_ctxt->base_secret, AES_SECRET_SIZE);

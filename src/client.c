@@ -1465,11 +1465,6 @@ int runRequestClient(int argc, char** argv, int start_i, SOCKET sock, uint16_t f
         goto clean;
     }
 
-    s = receiveAnswer(&answer, sock, is_encrypted);
-    if ( s != 0 )
-    {
-        goto clean;
-    }
     printf("\n");
 
     //

@@ -1,5 +1,9 @@
 # Change log
 
+## v2.0.1 - 2026/12/07
+- Fixed answer expected size bug.
+- Fixed race condition after end of message.
+
 ## v2.0.0 - 2026/12/04
 - the address has its own options now.
   `-send <ip> <port>` becomes `-send -a <ip> -p <port>`, `-recv <port>` becomes `-recv -p <port>`.
