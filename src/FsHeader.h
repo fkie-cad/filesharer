@@ -288,4 +288,12 @@ void printFsAnswer(
     char* prefix
 );
 
+const char* getFsErrorText(
+    uint32_t code
+);
+
+void printFsError(
+    uint32_t code
+);
+
 #endif

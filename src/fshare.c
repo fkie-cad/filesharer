@@ -258,6 +258,7 @@ int parseParams(
     int* start_i
 )
 {
+    FEnter();
     int s = 0;
     int i;
     char* arg = NULL;
@@ -435,11 +436,9 @@ int parseParams(
         *start_i = i;
     }
     free(paths);
+    DPrint("start_i: %u\n", (*start_i));
 
-    // a list request may come without a path
-    if ( *start_i >= argc && !(*flags & FLAG_LIST) ) 
-        return -1;
-    
+    FLeave();
     return s;
 }
 
@@ -456,27 +455,27 @@ int checkParams(
 )
 {
     int s = 0;
-
+    FEnter();
     DPrint("flags: 0x%x\n", flags);
 
     uint16_t f = flags & (FLAG_SERVER|FLAG_CLIENT);
     if ( !f || (f & (f - 1)) != 0 )
     {
         s = -1;
-        EPrint(s, "No valid mode set. Either set server (recv|share) or client (send|get|list) mode!\n");
+        EPrintP("No valid mode set. Either set server (recv|share) or client (send|get|list) mode!\n");
     }
 
     uint16_t op = flags & (FLAG_SEND|FLAG_GET|FLAG_LIST);
     if ( (flags & FLAG_CLIENT) && ( !op || (op & (op - 1)) != 0 ) )
     {
         s = -1;
-        EPrint(s, "No valid client operation set. Either set send, get or list!\n");
+        EPrintP("No valid client operation set. Either set send, get or list!\n");
     }
 
     if ( flags & FLAG_ENCRYPTED && key_path == NULL )
     {
         s = -1;
-        EPrint(s, "A key is required for encryption!\n");
+        EPrintP("A key is required for encryption!\n");
     }
     if ( flags & FLAG_CLIENT )
     {
@@ -491,7 +490,7 @@ int checkParams(
                 || ( !fileExists(argv[start_i]) && !dirExists(argv[start_i]) ) )
             {
                 s = -1;
-                EPrint(s, "No (valid) path set!\n");
+                EPrintP("No (valid) path set!\n");
             }
         }
         else if ( flags & FLAG_GET )
@@ -499,12 +498,12 @@ int checkParams(
             if ( start_i >= argc )
             {
                 s = -1;
-                EPrint(s, "No remote path set!\n");
+                EPrintP("No remote path set!\n");
             }
             if ( out_dir == NULL || !dirExists(out_dir) )
             {
                 s = -1;
-                EPrint(s, "No (valid) output dir set!\n");
+                EPrintP("No (valid) output dir set!\n");
             }
         }
     }
@@ -531,6 +530,7 @@ int checkParams(
         EPrintNl();
     }
 
+    FLeave();
     return s;
 }
 

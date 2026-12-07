@@ -506,8 +506,8 @@ int handleData(
 
                 memset(&end_answer, 0, sizeof(end_answer));
                 loadFsAnswer(data_ptr, buffer_size, &end_answer);
-                printf("Sender ended the transaction (0x%x).\n", end_answer.code);
-                printFsAnswer(&end_answer, "  ");
+                printf("Server ended the transaction:\n");
+                printFsError(end_answer.code);
                 conn_ctxt->data_state = DATA_STATE_DONE;
                 goto clean;
             }
@@ -655,8 +655,8 @@ int handleData(
             FsAnswer end_answer;
             memset(&end_answer, 0, sizeof(end_answer));
             loadFsAnswer(data_ptr, (uint32_t)buffer_size, &end_answer);
-            printf("Server ended the transaction (0x%x).\n", end_answer.code);
-            printFsAnswer(&end_answer, "  ");
+            printf("Server ended the transaction:\n");
+            printFsError(end_answer.code);
             conn_ctxt->data_state = DATA_STATE_DONE;
             goto clean;
         }
@@ -1427,7 +1427,15 @@ int handleRequest(PCONN_CTXT conn_ctxt, uint8_t* data_ptr, size_t data_size)
         s = resolveSharePath(conn_ctxt->share_root, rel, full_path, MAX_PATH, allow_sub);
         if ( s != 0 )
         {
-            sendAnswer(4, FS_ERROR_PATH_FORBIDDEN, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
+            // Only paths inside the reachable share can be reported as not found,
+            // anything outside is refused before its existence is checked.
+            uint32_t code = FS_ERROR_PATH_FORBIDDEN;
+            if ( s == SHARE_PATH_NOT_FOUND )
+                code = FS_ERROR_PATH_NOT_FOUND;
+            else if ( s == SHARE_PATH_TOO_LONG )
+                code = FS_ERROR_FILE_PATH_TOO_BIG;
+
+            sendAnswer(4, code, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
             goto clean;
         }
         

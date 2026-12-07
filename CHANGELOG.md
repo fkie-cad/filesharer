@@ -1,5 +1,8 @@
 # Change log
 
+## v2.0.2 - 2026/12/07
+- Improved client custom error printing, added missing types.
+
 ## v2.0.1 - 2026/12/07
 - Fixed answer expected size bug.
 - Fixed race condition after end of message.

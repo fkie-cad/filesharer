@@ -68,7 +68,7 @@ function buildTarget() {
     local build_flags=$5
     local ep=0
 
-    if [[ $verbose == 1 ]]
+    if (( $verbose >= 1 ))
     then
         echo "target: "$target
         echo "dir: "$dir
@@ -113,7 +113,7 @@ function buildTarget() {
     fi
     # echo "epf "$epf
 
-    if [[ $verbose == 1 ]]; 
+    if (( $verbose >= 2 )) 
     then
         flags="--verbose $flags"
     fi
@@ -175,6 +175,14 @@ while (("$#")); do
             target=$2
             shift 2
             ;;
+        -v | --verbose)
+            verbose=1
+            shift 
+            ;;
+        -vx | --verbosex)
+            verbose=2
+            shift 1
+            ;;
         -x | --purge)
             clean=2
             break
@@ -209,13 +217,15 @@ if [[ -z ${target} ]] && [[ ${clean} == 0 ]]; then
     target=$def_target
 fi
 
-echo "clean: "${clean}
-echo "target: "${target}
-echo "mode: "${mode}
-echo "build_dir: "${build_dir}
-echo "debug_print: "${debug_print}
-echo -e
-
+if (( $verbose >= 1 ))
+then
+    echo "clean: "${clean}
+    echo "target: "${target}
+    echo "mode: "${mode}
+    echo "build_dir: "${build_dir}
+    echo "debug_print: "${debug_print}
+    echo -e
+fi
 
 if [[ ${clean} == 1 ]]; then
     clean ${build_dir}

@@ -4,6 +4,15 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+// results of resolveSharePath
+#define SHARE_PATH_ABSOLUTE   (-1) // absolute paths are not accepted
+#define SHARE_PATH_TOO_LONG   (-2)
+#define SHARE_PATH_UNRESOLVED (-3) // the path could not be resolved
+#define SHARE_PATH_OUTSIDE    (-4) // resolves outside of the share
+#define SHARE_PATH_SUB_DIR    (-5) // sub dirs are not shared
+#define SHARE_PATH_NOT_FOUND  (-6)
+#define SHARE_PATH_NO_ROOT    (-7) // no shared dir set
+
 /**
  * Resolve a client supplied relative path against the shared root dir.
  * Rejects absolute paths and everything leaving root after symlink resolution.

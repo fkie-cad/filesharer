@@ -399,3 +399,36 @@ void printFsAnswer(PFsAnswer a, char* prefix)
     printf("%scode: 0x%x\n", prefix, a->code);
     printf("%sinfo: 0x%zx\n", prefix, a->info);
 }
+
+const char* getFsErrorText(uint32_t code)
+{
+    switch ( code )
+    {
+        case FS_PACKET_SUCCESS: return "Success.";
+        case FS_ERROR_RECV_HEADER: return "Header receiving failed!";
+        case FS_ERROR_WRONG_HEADER_SIZE: return "Wrong header size!";
+        case FS_ERROR_WRONG_HEADER_TYPE: return "Wrong header type!";
+        case FS_ERROR_CREATE_FILE: return "Creating file failed!";
+        case FS_ERROR_WRITE_FILE: return "Writing file failed!";
+        case FS_ERROR_CREATE_DIR: return "Creating directory failed!";
+        case FS_ERROR_ALLOC_FILE_BUFFER: return "Allocating file buffer failed!";
+        case FS_ERROR_NULL_FILE_BUFFER: return "No file buffer!";
+        case FS_ERROR_FILE_PATH_TOO_BIG: return "File path too long!";
+        case FS_ERROR_INVALID_SIZE: return "Invalid size!";
+        case FS_ERROR_PATH_NOT_FOUND: return "Path not found!";
+        case FS_ERROR_PATH_FORBIDDEN: return "Path is not shared!";
+        case FS_ERROR_NOT_SHARING: return "Server does not share files!";
+        case FS_ERROR_WRONG_REQUEST: return "Invalid request!";
+        case FS_ERROR_LIST_FAILED: return "Listing failed!";
+        case FS_ERROR_DECRYPT_AES_KEY: return "Decrypting AES key failed!";
+        case FS_ERROR_GENERATE_AES_KEY: return "Generating AES key failed!";
+        case FS_ERROR_DECRYPT_FILE_HEADER: return "Decrypting file header failed!";
+        case FS_ERROR_DECRYPT_FILE_DATA: return "Decrypting file data failed!";
+        default: return "Unknown error!";
+    }
+}
+
+void printFsError(uint32_t code)
+{
+    printf("ERROR (0x%x): %s\n", code, getFsErrorText(code));
+}

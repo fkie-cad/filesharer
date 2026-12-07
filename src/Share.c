@@ -67,11 +67,13 @@ int resolveSharePath(
     char tmp_path[MAX_PATH];
     size_t cb;
     int bw;
+    int s = 0;
     
     if ( root == NULL || root[0] == 0 )
     {
-        EPrintP("No shared dir set! (0x%x)\n", -1);
-        return -1;
+        s = SHARE_PATH_NO_ROOT;
+        EPrintP("No shared dir set! (0x%x)\n", s);
+        goto clean;
     }
 
     size_t root_ln = strlen(root);
@@ -87,8 +89,9 @@ int resolveSharePath(
 
     if ( isAbsolutePath(rel) )
     {
-        EPrintP("Absolute paths are not accepted! (0x%x)\n", -1);
-        return -1;
+        s = SHARE_PATH_ABSOLUTE;
+        EPrintP("Absolute paths are not accepted! (0x%x)\n", s);
+        goto clean;
     }
 
     if ( rel[0] == 0 || ( rel[0] == '.' && rel[1] == 0 ) )
@@ -97,8 +100,9 @@ int resolveSharePath(
         bw = snprintf(tmp_path, MAX_PATH, "%s%c%s", root, PATH_SEPARATOR, rel);
     if ( bw < 0 || (uint32_t)bw >= MAX_PATH )
     {
-        EPrintP("Requested path too long! (0x%x)\n", -2);
-        return -2;
+        s = SHARE_PATH_TOO_LONG;
+        EPrintP("Requested path too long! (0x%x)\n", s);
+        goto clean;
     }
     convertPathSeparator(tmp_path);
     cropTrailingSlash(tmp_path);
@@ -107,41 +111,48 @@ int resolveSharePath(
     cb = getFullPathName(tmp_path, full_path_size, full_path, NULL);
     if ( !cb || cb >= full_path_size )
     {
-        EPrintP("Requested path \"%s\" not found! (0x%x)\n", rel, -3);
-        memset(full_path, 0, full_path_size);
-        return -3;
+        s = SHARE_PATH_UNRESOLVED;
+        EPrintP("Requested path \"%s\" not found! (0x%x)\n", rel, s);
+        goto clean;
     }
 
     if ( strncmp(full_path, root, root_ln) != 0
         || ( full_path[root_ln] != PATH_SEPARATOR && full_path[root_ln] != 0 ) )
     {
-        EPrintP("Requested path \"%s\" is outside of the shared dir! (0x%x)\n", rel, -4);
-        memset(full_path, 0, full_path_size);
-        return -4;
+        s = SHARE_PATH_OUTSIDE;
+        EPrintP("Requested path \"%s\" is outside of the shared dir! (0x%x)\n", rel, s);
+        goto clean;
     }
 
     if ( !allow_sub
         && full_path[root_ln] != 0
         && strchr(&full_path[root_ln + 1], PATH_SEPARATOR) != NULL )
     {
-        EPrintP("Sub dirs are not shared! (0x%x)\n", -5);
-        memset(full_path, 0, full_path_size);
-        return -5;
+        s = SHARE_PATH_SUB_DIR;
+        EPrintP("Sub dirs are not shared! (0x%x)\n", s);
+        goto clean;
     }
     
     // realpath_noent also resolves non existing paths, so check explicitly.
     // This also guarantees the whole path was resolved, not just its existing prefix.
     if ( !fileExists(full_path) && !dirExists(full_path) )
     {
-        EPrintP("Requested path \"%s\" not found! (0x%x)\n", rel, -6);
-        memset(full_path, 0, full_path_size);
-        return -6;
+        s = SHARE_PATH_NOT_FOUND;
+        EPrintP("Requested path \"%s\" not found! (0x%x)\n", rel, s);
+        goto clean;
     }
 
     DPrint("  full_path: %s\n", full_path);
 
+clean:
+    if ( s != 0 )
+    {
+        if ( full_path[0] != 0 )
+            memset(full_path, 0, full_path_size);
+    }
+    
     FLeave();
-    return 0;
+    return s;
 }
 
 static void listCB(char* file, char* base_name, void* p)

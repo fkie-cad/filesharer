@@ -1262,39 +1262,7 @@ int receiveAnswer(PFsAnswer answer, SOCKET sock, bool is_encrypted)
     
     if ( answer->code != FS_PACKET_SUCCESS )
     {
-        switch ( answer->code )
-        {
-            case FS_ERROR_RECV_HEADER:
-                printf("ERROR (0x%x): Header receiving failed!\n", answer->code);
-                break;
-            case FS_ERROR_CREATE_FILE:
-                printf("ERROR (0x%x): Creating file failed!\n", answer->code);
-                break;
-            case FS_ERROR_WRITE_FILE:
-                printf("ERROR (0x%x): Writing file failed!\n", answer->code);
-                break;
-            case FS_ERROR_CREATE_DIR:
-                printf("ERROR (0x%x): Creating directory failed!\n", answer->code);
-                break;
-            case FS_ERROR_ALLOC_FILE_BUFFER:
-                printf("ERROR (0x%x): Allocating file buffer failed!\n", answer->code);
-                break;
-            case FS_ERROR_DECRYPT_AES_KEY:
-                printf("ERROR (0x%x): Decrypting AES key failed!\n", answer->code);
-                break;
-            case FS_ERROR_GENERATE_AES_KEY:
-                printf("ERROR (0x%x): Generating AES key failed!\n", answer->code);
-                break;
-            case FS_ERROR_DECRYPT_FILE_HEADER:
-                printf("ERROR (0x%x): Decrypting file header failed!\n", answer->code);
-                break;
-            case FS_ERROR_DECRYPT_FILE_DATA:
-                printf("ERROR (0x%x): Decrypting file data failed!\n", answer->code);
-                break;
-            default:
-                printf("ERROR (0x%x): ...!\n", answer->code);
-                break;
-        }
+        printFsError(answer->code);
         printFsAnswer(answer, "  ");
         s = -4;
         goto clean;
