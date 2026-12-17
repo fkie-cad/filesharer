@@ -442,6 +442,7 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
     bool is_encrypted = IS_ENCRYPTED(flags);
     uint32_t header_size;
     size_t buffer_size;
+    uint32_t header_enc_size; // in/out length of the encrypted file header, keeps buffer_size for the blocks
     size_t send_size;
     int errsv;
     int s;
@@ -607,12 +608,12 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
         DPrint("file header\n");
         DPrintMemCol8(gBuffer_file_header_ptr, header_size, 0);
 
-        buffer_size = gBuffer_rest_size;
+        header_enc_size = gBuffer_rest_size;
         s = encryptData(
             gBuffer_file_header_ptr, 
             header_size, 
             &gBuffer_file_header_ptr, 
-            (uint32_t*)&buffer_size, 
+            &header_enc_size, 
             nonce, 
             AES_GCM_NONCE_SIZE,
             gBuffer_tag_ptr,
@@ -625,9 +626,9 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
             EPrintP("\nEncrypting file header failed! (0x%x)\n", s);
             goto exit;
         }
-        DPrint("encrypted file header (0x%zx)\n", buffer_size);
-        DPrintMemCol8(gBuffer_file_header_ptr, (uint32_t)buffer_size, 0);
-        send_size = AES_GCM_PREFIX_SIZE + buffer_size;
+        DPrint("encrypted file header (0x%x)\n", header_enc_size);
+        DPrintMemCol8(gBuffer_file_header_ptr, header_enc_size, 0);
+        send_size = AES_GCM_PREFIX_SIZE + header_enc_size;
     }
     else
     {

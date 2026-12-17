@@ -6,6 +6,7 @@
 - added info protocol to inform about failed `-get` files
 - added summary of successful and failed transfers to the end of a command
 - sending notices about failed files, so both sides know about it
+- fixed encrypted file header size bug 
 
 ## v2.0.2 - 2026/12/07
 - Improved client custom error printing, added missing types.
