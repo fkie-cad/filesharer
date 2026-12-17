@@ -158,17 +158,13 @@
 #endif
 
 #if ERROR_PRINT
-#define EPrintP(...) \
+#define EPrint(...) \
                 {fprintf(stdout, "[e] ");\
                  fprintf(stdout, __VA_ARGS__);}
-#define EPrint(_s_, ...) \
-                {fprintf(stderr, "ERROR (0x%x): ", _s_); \
-                 fprintf(stderr, __VA_ARGS__);}
 #define EPrintNl() {fprintf(stderr, "\n");}
 #define EPrintCr() {fprintf(stderr, "\r");}
 #else
-#define EPrintP(...)
-#define EPrint(_s_, ...)
+#define EPrint(...)
 #define EPrintNl()
 #define EPrintCr()
 #endif

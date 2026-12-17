@@ -28,7 +28,7 @@ int AES_init(
     );
     if ( !NT_SUCCESS(status) )
     {
-        EPrintP("BCryptOpenAlgorithmProvider failed! (0x%x)\n", status);
+        EPrint("BCryptOpenAlgorithmProvider failed! (0x%x)\n", status);
         return -1;
     }
 
@@ -43,7 +43,7 @@ int AES_init(
     );
     if ( !NT_SUCCESS(status) )
     {
-        EPrintP("get block length failed! (0x%x)\n", status);
+        EPrint("get block length failed! (0x%x)\n", status);
         PrintCSBackupAPIErrorMessage(status);
         ctxt->block_size = 0;
         return -1;
@@ -59,7 +59,7 @@ int AES_init(
     );
     if ( !NT_SUCCESS(status) )
     {
-        EPrintP("set chain mode failed! (0x%x)\n", status);
+        EPrint("set chain mode failed! (0x%x)\n", status);
         PrintCSBackupAPIErrorMessage(status);
         return -1;
     }
@@ -87,7 +87,7 @@ int AES_generateKey(
     );
     if ( !NT_SUCCESS(status) )
     {
-        EPrintP("BCryptGetProperty failed! (0x%x)\n", status);
+        EPrint("BCryptGetProperty failed! (0x%x)\n", status);
         goto clean;
     }
 
@@ -95,7 +95,7 @@ int AES_generateKey(
     ctxt->key_obj = (PUCHAR)HeapAlloc(GetProcessHeap(), 0, ctxt->key_obj_ln);
     if( ctxt->key_obj == NULL )
     {
-        EPrint(GetLastError(), "HeapAlloc\n");
+        EPrint("HeapAlloc failed! (0x%x)\n", GetLastError());
         PrintCSBackupAPIErrorMessage(GetLastError());
         status = STATUS_INSUFFICIENT_RESOURCES;
         goto clean;
@@ -113,7 +113,7 @@ int AES_generateKey(
     );
     if ( !NT_SUCCESS(status) )
     {
-        EPrintP("BCryptGenerateSymmetricKey failed! (0x%x)\n", status);
+        EPrint("BCryptGenerateSymmetricKey failed! (0x%x)\n", status);
         PrintCSBackupAPIErrorMessage(status);
         goto clean;
     }
@@ -161,7 +161,7 @@ int AES_cbc_encrypt(
     if ( buffersAreOverlapping(plain, plain_ln, *encrypted, *encrypted_ln, TRUE) )
     {
         status = STATUS_BUFFER_OVERFLOW; // is there better status??
-        EPrintP("Buffers are overlapping! (0x%x)\n", status);
+        EPrint("Buffers are overlapping! (0x%x)\n", status);
         goto clean;
     }
     
@@ -169,7 +169,7 @@ int AES_cbc_encrypt(
     if ( iv_ln != AES_STD_BLOCK_SIZE )
     {
         status = STATUS_UNSUCCESSFUL;
-        EPrintP("unknown size of IV! (0x%x)\n", status);
+        EPrint("unknown size of IV! (0x%x)\n", status);
         goto clean;
     }
     memcpy(ivt, iv, iv_ln);
@@ -189,7 +189,7 @@ int AES_cbc_encrypt(
     );
     if( !NT_SUCCESS(status) )
     {
-        EPrintP("BCryptEncrypt get size failed! (0x%x)\n", status);
+        EPrint("BCryptEncrypt get size failed! (0x%x)\n", status);
         goto clean;
     }
     
@@ -198,7 +198,7 @@ int AES_cbc_encrypt(
         *encrypted = (PUCHAR)malloc(size);
         if ( *encrypted == NULL )
         {
-            EPrint(GetLastError(), "malloc out buffer\n");
+            EPrint("malloc out buffer failed! (0x%x)\n", GetLastError());
             PrintCSBackupAPIErrorMessage(GetLastError());
             status = STATUS_INSUFFICIENT_RESOURCES;
             goto clean;
@@ -208,7 +208,7 @@ int AES_cbc_encrypt(
     {
         if ( size > *encrypted_ln )
         {
-            EPrint(-1, "Provided encryption buffer[0x%x] is too small! 0x%x needed.\n", *encrypted_ln, size);
+            EPrint("Provided encryption buffer[0x%x] is too small! 0x%x needed.\n", *encrypted_ln, size);
             status = STATUS_INSUFFICIENT_RESOURCES;
             goto clean;
         }
@@ -234,7 +234,7 @@ int AES_cbc_encrypt(
     );
     if ( !NT_SUCCESS(status) )
     {
-        EPrintP("BCryptEncrypt failed! (0x%x)\n", status);
+        EPrint("BCryptEncrypt failed! (0x%x)\n", status);
         PrintCSBackupAPIErrorMessage(status);
         goto clean;
     }
@@ -263,7 +263,7 @@ int AES_cbc_decrypt(
     if ( buffersAreOverlapping(encrypted, encrypted_ln, *plain, *plain_ln, TRUE) )
     {
         status = STATUS_BUFFER_OVERFLOW; // is there better status??
-        EPrintP("Buffers are overlapping! (0x%x)\n", status);
+        EPrint("Buffers are overlapping! (0x%x)\n", status);
         goto clean;
     }
     
@@ -271,7 +271,7 @@ int AES_cbc_decrypt(
     if ( iv_ln != AES_STD_BLOCK_SIZE )
     {
         status = STATUS_UNSUCCESSFUL;
-        EPrintP("unknown size of IV! (0x%x)\n", status);
+        EPrint("unknown size of IV! (0x%x)\n", status);
         goto clean;
     }
     memcpy(ivt, iv, iv_ln);
@@ -282,7 +282,7 @@ int AES_cbc_decrypt(
         if ( *plain == NULL )
         {
 #ifdef ERROR_PRINT
-            EPrint(GetLastError(), "malloc out buffer\n");
+            EPrint("malloc out buffer failed! (0x%x)\n", GetLastError());
             PrintCSBackupAPIErrorMessage(GetLastError());
 #endif
             status = STATUS_INSUFFICIENT_RESOURCES;
@@ -294,7 +294,7 @@ int AES_cbc_decrypt(
         if ( size > *plain_ln )
         {
             status = STATUS_BUFFER_TOO_SMALL;
-            EPrintP("Provided plain buffer[0x%x] is too small! 0x%x needed! (0x%x)\n", *plain_ln, size, status);
+            EPrint("Provided plain buffer[0x%x] is too small! 0x%x needed! (0x%x)\n", *plain_ln, size, status);
             goto clean;
         }
     }
@@ -317,7 +317,7 @@ int AES_cbc_decrypt(
     );
     if ( !NT_SUCCESS(status) )
     {
-        EPrintP("BCryptDecrypt failed! (0x%x)\n", status);
+        EPrint("BCryptDecrypt failed! (0x%x)\n", status);
         PrintCSBackupAPIErrorMessage(status);
         goto clean;
     }
@@ -358,7 +358,7 @@ int AES_gcm_encrypt(
     if ( buffersAreOverlapping(plaintext, plaintext_ln, *ciphertext, *ciphertext_ln, TRUE) )
     {
         status = STATUS_BUFFER_OVERFLOW; // is there better status??
-        EPrintP("Buffers are overlapping! (0x%x)\n", status);
+        EPrint("Buffers are overlapping! (0x%x)\n", status);
         goto clean;
     }
 
@@ -370,7 +370,7 @@ int AES_gcm_encrypt(
         if ( *ciphertext == NULL )
         {
             status = STATUS_INSUFFICIENT_RESOURCES;
-            EPrintP("Malloc out buffer failed! (0x%x)\n", status);
+            EPrint("Malloc out buffer failed! (0x%x)\n", status);
             PrintCSBackupAPIErrorMessage(GetLastError());
             goto clean;
         }
@@ -381,7 +381,7 @@ int AES_gcm_encrypt(
         if ( size > *ciphertext_ln )
         {
             status = STATUS_BUFFER_TOO_SMALL;
-            EPrintP("Provided encryption buffer[0x%x] is too small! 0x%x needed! (0x%x)\n", *ciphertext_ln, size, status);
+            EPrint("Provided encryption buffer[0x%x] is too small! 0x%x needed! (0x%x)\n", *ciphertext_ln, size, status);
             goto clean;
         }
     }
@@ -444,7 +444,7 @@ int AES_gcm_decrypt(
     if ( buffersAreOverlapping(ciphertext, ciphertext_ln, *plaintext, *plaintext_ln, TRUE) )
     {
         status = STATUS_BUFFER_OVERFLOW; // is there better status??
-        EPrintP("Buffers are overlapping! (0x%x)\n", status);
+        EPrint("Buffers are overlapping! (0x%x)\n", status);
         goto clean;
     }
     
@@ -455,7 +455,7 @@ int AES_gcm_decrypt(
         {
             status = STATUS_INSUFFICIENT_RESOURCES;
 #ifdef ERROR_PRINT
-            EPrintP("Malloc out buffer failed! (0x%x)\n", status);
+            EPrint("Malloc out buffer failed! (0x%x)\n", status);
             PrintCSBackupAPIErrorMessage(GetLastError());
 #endif
             goto clean;
@@ -467,7 +467,7 @@ int AES_gcm_decrypt(
         if ( size > *plaintext_ln )
         {
             status = STATUS_BUFFER_TOO_SMALL;
-            EPrintP("Provided plain buffer[0x%x] is too small! 0x%x needed! (0x%x)\n", *plaintext_ln, size, status);
+            EPrint("Provided plain buffer[0x%x] is too small! 0x%x needed! (0x%x)\n", *plaintext_ln, size, status);
             goto clean;
         }
     }

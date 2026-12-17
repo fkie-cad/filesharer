@@ -193,13 +193,13 @@ int runServer(
     fpcb = getFullPathName(rec_dir, MAX_PATH, full_path, NULL);
     if ( !fpcb )
     {
-        EPrintP("Directory \"%s\" not found! (0x%x)", full_path, -1);
+        EPrint("Directory \"%s\" not found! (0x%x)", full_path, -1);
         return -1;
     }
     s = checkPath(full_path, true);
     if ( !s )
     {
-        EPrintP("Directory \"%s\" not found! (0x%x)", full_path, -1);
+        EPrint("Directory \"%s\" not found! (0x%x)", full_path, -1);
         return -1;
     }
     cropTrailingSlash(full_path);
@@ -215,7 +215,7 @@ int runServer(
     if ( s == SOCKET_ERROR )
     {
         s = getLastSError();
-        EPrintP("setsockopt SO_REUSEADDR failed! (0x%x)\n", s);
+        EPrint("setsockopt SO_REUSEADDR failed! (0x%x)\n", s);
         goto clean;
     }
 #endif
@@ -238,7 +238,7 @@ int runServer(
     if ( s == SOCKET_ERROR )
     {
         s = getLastSError();
-        EPrintP("bind failed! (0x%x)\n", s);
+        EPrint("bind failed! (0x%x)\n", s);
         goto clean;
     }
     DPrint("socket bound\n");
@@ -251,7 +251,7 @@ int runServer(
     if ( s == SOCKET_ERROR )
     {
         s = getLastSError();
-        EPrintP("listen failed! (0x%x)\n", s);
+        EPrint("listen failed! (0x%x)\n", s);
         goto clean;
     }
     DPrint("listening\n");
@@ -466,7 +466,7 @@ int handleData(
             );
             if ( s != 0 )
             {
-                EPrintP("\nDecrypting key header failed! (0x%x)\n", s);
+                EPrint("\nDecrypting key header failed! (0x%x)\n", s);
                 goto clean;
             }
         }
@@ -480,7 +480,7 @@ int handleData(
             // the data size below must not underflow
             if ( conn_ctxt->result <= AES_GCM_PREFIX_SIZE )
             {
-                EPrintP("\nMessage too short! (0x%x)\n", conn_ctxt->result);
+                EPrint("\nMessage too short! (0x%x)\n", conn_ctxt->result);
                 s = -1;
                 goto clean;
             }
@@ -516,7 +516,7 @@ int handleData(
                 );
                 if ( s != 0 )
                 {
-                    EPrintP("\nDecrypting answer failed! (0x%x)\n", s);
+                    EPrint("\nDecrypting answer failed! (0x%x)\n", s);
                     goto clean;
                 }
 
@@ -536,7 +536,7 @@ int handleData(
 
             if ( conn_ctxt->result != AES_GCM_PREFIX_SIZE + FS_KEY_HEADER_SIZE )
             {
-                EPrintP("\nUnexpected key header size 0x%x! (0x%x)\n", conn_ctxt->result, -1);
+                EPrint("\nUnexpected key header size 0x%x! (0x%x)\n", conn_ctxt->result, -1);
                 s = -1;
                 goto clean;
             }
@@ -556,14 +556,14 @@ int handleData(
             );
             if ( s != 0 )
             {
-                EPrintP("\nDecrypting key header failed! (0x%x)\n", s);
+                EPrint("\nDecrypting key header failed! (0x%x)\n", s);
                 goto clean;
             }
             conn_ctxt->key_header_index++;
 
             if ( buffer_size < FS_KEY_HEADER_SIZE )
             {
-                EPrintP("\nDecrypted key header too short! (0x%x)\n", buffer_size);
+                EPrint("\nDecrypted key header too short! (0x%x)\n", buffer_size);
                 s = -1;
                 goto clean;
             }
@@ -575,7 +575,7 @@ int handleData(
 
         if ( key_header->type != FS_TYPE_KEY_HEADER )
         {
-            EPrintP("\nExpected key header, but got 0x%"PRIx64"! (0x%x)\n", key_header->type, s);
+            EPrint("\nExpected key header, but got 0x%"PRIx64"! (0x%x)\n", key_header->type, s);
             s = -1;
             goto clean;
         }
@@ -589,7 +589,7 @@ int handleData(
         s = generateAESKey(key_header->secret, AES_SECRET_SIZE);
         if ( s != 0 )
         {
-            EPrintP("\nGenerating AES key failed! (0x%x)\n", s);
+            EPrint("\nGenerating AES key failed! (0x%x)\n", s);
             goto clean;
         }
         
@@ -620,7 +620,7 @@ int handleData(
 
             if ( conn_ctxt->result < AES_GCM_PREFIX_SIZE )
             {
-                EPrintP("\nFile header too short for GCM prefix! (0x%x)\n", conn_ctxt->result);
+                EPrint("\nFile header too short for GCM prefix! (0x%x)\n", conn_ctxt->result);
                 sendAnswer(4, FS_ERROR_WRONG_HEADER_SIZE, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
                 goto clean;
             }
@@ -645,7 +645,7 @@ int handleData(
             );
             if ( s != 0 )
             {
-                EPrintP("\nDecrypting file header failed! (0x%x)\n", s);
+                EPrint("\nDecrypting file header failed! (0x%x)\n", s);
                 sendAnswer(4, FS_ERROR_DECRYPT_FILE_HEADER, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
                 goto clean;
             }
@@ -702,7 +702,7 @@ int handleData(
             s = loadFsListHeader(data_ptr, buffer_size, &list_header);
             if ( s != 0 )
             {
-                EPrintP("\nList header too short! (0x%x)\n", s);
+                EPrint("\nList header too short! (0x%x)\n", s);
                 sendAnswer(4, FS_ERROR_WRONG_HEADER_SIZE, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
                 goto clean;
             }
@@ -740,7 +740,7 @@ int handleData(
                     s = generateAESKey(conn_ctxt->base_secret, AES_SECRET_SIZE);
                     if ( s != 0 )
                     {
-                        EPrintP("\nRestoring transaction key failed! (0x%x)\n", s);
+                        EPrint("\nRestoring transaction key failed! (0x%x)\n", s);
                         goto clean;
                     }
                 }
@@ -752,7 +752,7 @@ int handleData(
             }
             if ( !buffer_size )
             {
-                EPrintP("Invalid listing size! (0x%x)\n", -1);
+                EPrint("Invalid listing size! (0x%x)\n", -1);
                 sendAnswer(4, FS_ERROR_INVALID_SIZE, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
                 s = -1;
                 goto clean;
@@ -762,7 +762,7 @@ int handleData(
             conn_file->mem_sink = (uint8_t*)malloc((size_t)list_header.data_size);
             if ( !conn_file->file_buffer || !conn_file->mem_sink )
             {
-                EPrintP("Malloc listing buffer failed! (0x%x)\n", -1);
+                EPrint("Malloc listing buffer failed! (0x%x)\n", -1);
                 sendAnswer(4, FS_ERROR_ALLOC_FILE_BUFFER, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
                 s = -1;
                 goto clean;
@@ -787,7 +787,7 @@ int handleData(
         s = loadFsFileHeader(data_ptr, buffer_size, file_header, base_name, BASE_NAME_MAX_SIZE, sub_dir, SUB_DIR_MAX_SIZE, hash, SHA256_BYTES_LN);
         if ( s != 0 )
         {
-            EPrintP("\nExpected file header too short! (0x%x)\n", s);
+            EPrint("\nExpected file header too short! (0x%x)\n", s);
             sendAnswer(4, FS_ERROR_WRONG_HEADER_SIZE, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
             goto clean;
         }
@@ -795,7 +795,7 @@ int handleData(
 
         if ( file_header->type != FS_TYPE_FILE_HEADER )
         {
-            EPrintP("\nExpected file header, but got 0x%"PRIx64"! (0x%x)\n", key_header->type, s);
+            EPrint("\nExpected file header, but got 0x%"PRIx64"! (0x%x)\n", key_header->type, s);
             sendAnswer(4, FS_ERROR_WRONG_HEADER_TYPE, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
             goto clean;
         }
@@ -829,7 +829,7 @@ int handleData(
                     : file_header->parts_rest;
         if ( !buffer_size )
         {
-            EPrintP("Nothing to malloc, invalid size! (0x%x)\n", -1);
+            EPrint("Nothing to malloc, invalid size! (0x%x)\n", -1);
             sendAnswer(4, FS_ERROR_INVALID_SIZE, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
             s = -1;
             goto clean;
@@ -837,7 +837,7 @@ int handleData(
         conn_file->file_buffer = (uint8_t*)malloc(buffer_size);
         if ( !conn_file->file_buffer )
         {
-            EPrintP("Malloc file buffer failed! (0x%x)\n", -1);
+            EPrint("Malloc file buffer failed! (0x%x)\n", -1);
             sendAnswer(4, FS_ERROR_ALLOC_FILE_BUFFER, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
             s = -1;
             goto clean;
@@ -851,7 +851,7 @@ int handleData(
         errsv = errno;
         if ( conn_file->fp == NULL )
         {
-            EPrintP("Creating file \"%s\" failed! (0x%x)\n", file_path, errsv);
+            EPrint("Creating file \"%s\" failed! (0x%x)\n", file_path, errsv);
             sendAnswer(2, FS_ERROR_CREATE_FILE, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
             s = -1;
             goto clean;
@@ -874,14 +874,14 @@ int handleData(
         
         if ( !conn_file->file_buffer )
         {
-            EPrintP("No file buffer found! (0x%x)\n", -1);
+            EPrint("No file buffer found! (0x%x)\n", -1);
             sendAnswer(4, FS_ERROR_NULL_FILE_BUFFER, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
             s = -1;
             goto clean;
         }
         if ( recv_data->block_bytes_received + bytes_received > conn_file->file_buffer_ln )
         {
-            EPrintP("Block overflow: 0x%x + 0x%x > 0x%x!\n", recv_data->block_bytes_received, bytes_received, conn_file->file_buffer_ln);
+            EPrint("Block overflow: 0x%x + 0x%x > 0x%x!\n", recv_data->block_bytes_received, bytes_received, conn_file->file_buffer_ln);
             sendAnswer(4, FS_ERROR_INVALID_SIZE, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
             s = -1;
             goto clean;
@@ -1012,7 +1012,7 @@ int handleData(
                 s = generateAESKey(conn_ctxt->base_secret, AES_SECRET_SIZE);
                 if ( s != 0 )
                 {
-                    EPrintP("\nRestoring transaction key failed! (0x%x)\n", s);
+                    EPrint("\nRestoring transaction key failed! (0x%x)\n", s);
                     goto clean;
                 }
             }
@@ -1073,7 +1073,7 @@ static int sendFsMessage(uint64_t type, uint8_t state, uint32_t code, size_t inf
         s = generateNonce(nonce, AES_GCM_NONCE_SIZE);
         if ( s != 0 )
         {
-            EPrintP("Generating Nonce failed! (0x%x)\n", s);
+            EPrint("Generating Nonce failed! (0x%x)\n", s);
             goto clean;
         }
         // prefix with nonce [0:11]
@@ -1096,7 +1096,7 @@ static int sendFsMessage(uint64_t type, uint8_t state, uint32_t code, size_t inf
         );
         if ( s != 0 )
         {
-            EPrintP("\nEncrypting answer failed! (0x%x)\n", s);
+            EPrint("\nEncrypting answer failed! (0x%x)\n", s);
             goto clean;
         }
         DPrint("  encrypted answer:\n");
@@ -1113,7 +1113,7 @@ static int sendFsMessage(uint64_t type, uint8_t state, uint32_t code, size_t inf
     // make compiler happy sanity check
     if ( send_size < 0 || (uint32_t)send_size > BUFFER_SIZE )
     {
-        EPrintP("Answer send size out of range! (0x%x)\n", (uint32_t)send_size);
+        EPrint("Answer send size out of range! (0x%x)\n", (uint32_t)send_size);
         s = -1;
         goto clean;
     }
@@ -1133,7 +1133,7 @@ static int sendFsMessage(uint64_t type, uint8_t state, uint32_t code, size_t inf
     if ( bytes_sent < 0 )
     {
         errsv = getLastSError();
-        EPrintP("Sending answer failed! (0x%x)\n", errsv);
+        EPrint("Sending answer failed! (0x%x)\n", errsv);
         return -3;
     }
 
@@ -1171,7 +1171,7 @@ bool checkHash(char* path, uint8_t* f_hash)
     if ( s != 0 )
     {
         EPrintCr();
-        EPrintP("Calculating hash failed! (0x%x)\n", s);
+        EPrint("Calculating hash failed! (0x%x)\n", s);
         return false;
     }
     printf("\r");
@@ -1264,7 +1264,7 @@ int createFilePath(
     if ( bw < 0 || (uint32_t)bw >= FilePathMaxSize )
     {
         s = getLastError();
-        EPrintP("sprintf failed! (0x%x)\n", s);
+        EPrint("sprintf failed! (0x%x)\n", s);
         goto clean;
     }
     DPrint("  tmpPath: %s\n", tmpPath);
@@ -1290,7 +1290,7 @@ int createFilePath(
         || strcmp(checkBaseName, BaseName) != 0 )
     {
         s = -3;
-        EPrintP("parent dir check failed! (0x%x)\n", s);
+        EPrint("parent dir check failed! (0x%x)\n", s);
         goto clean;
     }
     s = 0;
@@ -1369,7 +1369,7 @@ int writeBlockToFile(
         );
         if ( s != 0 )
         {
-            EPrintP("\nDecrypting file data failed! (0x%x)\n", s);
+            EPrint("\nDecrypting file data failed! (0x%x)\n", s);
             sendAnswer(4, FS_ERROR_DECRYPT_FILE_DATA, *buffer_size, ClientSocket, is_encrypted);
             return s;
         }
@@ -1387,7 +1387,7 @@ int writeBlockToFile(
     {
         if ( conn_file->mem_sink_offset + data_size > conn_file->mem_sink_size )
         {
-            EPrintP("Listing overflow: 0x%zx + 0x%x > 0x%zx!\n", conn_file->mem_sink_offset, data_size, conn_file->mem_sink_size);
+            EPrint("Listing overflow: 0x%zx + 0x%x > 0x%zx!\n", conn_file->mem_sink_offset, data_size, conn_file->mem_sink_size);
             sendAnswer(4, FS_ERROR_INVALID_SIZE, 0, ClientSocket, is_encrypted);
             return -1;
         }
@@ -1405,7 +1405,7 @@ int writeBlockToFile(
 
     if ( bytes_written != data_size )
     {
-        EPrintP("Writing file failed! (0x%x)", s);
+        EPrint("Writing file failed! (0x%x)", s);
         sendAnswer(2, FS_ERROR_WRITE_FILE, bytes_written, ClientSocket, is_encrypted);
         if ( s == 0 )
             s = -1;
@@ -1446,7 +1446,7 @@ int handleRequest(PCONN_CTXT conn_ctxt, uint8_t* data_ptr, size_t data_size)
 
     if ( !IS_SHARING(conn_ctxt->flags) || conn_ctxt->share_root == NULL )
     {
-        EPrintP("Not sharing! (0x%x)\n", -1);
+        EPrint("Not sharing! (0x%x)\n", -1);
         sendAnswer(4, FS_ERROR_NOT_SHARING, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
         s = -1;
         goto clean;
@@ -1455,7 +1455,7 @@ int handleRequest(PCONN_CTXT conn_ctxt, uint8_t* data_ptr, size_t data_size)
     s = loadFsReqHeader(data_ptr, data_size, &req_header, req_paths, REQ_PATH_MAX_SIZE);
     if ( s != 0 )
     {
-        EPrintP("Request header too short! (0x%x)\n", s);
+        EPrint("Request header too short! (0x%x)\n", s);
         sendAnswer(4, FS_ERROR_WRONG_HEADER_SIZE, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
         goto clean;
     }
@@ -1464,7 +1464,7 @@ int handleRequest(PCONN_CTXT conn_ctxt, uint8_t* data_ptr, size_t data_size)
 
     if ( req_header.op != FS_OP_GET && req_header.op != FS_OP_LIST )
     {
-        EPrintP("Unknown request op 0x%x! (0x%x)\n", req_header.op, -1);
+        EPrint("Unknown request op 0x%x! (0x%x)\n", req_header.op, -1);
         sendAnswer(4, FS_ERROR_WRONG_REQUEST, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
         s = -1;
         goto clean;
@@ -1475,7 +1475,7 @@ int handleRequest(PCONN_CTXT conn_ctxt, uint8_t* data_ptr, size_t data_size)
         offset += strlen(&req_paths[offset]) + 1;
     if ( i != req_header.path_count )
     {
-        EPrintP("Request path count mismatch: 0x%x != 0x%x! (0x%x)\n", i, req_header.path_count, -1);
+        EPrint("Request path count mismatch: 0x%x != 0x%x! (0x%x)\n", i, req_header.path_count, -1);
         sendAnswer(4, FS_ERROR_WRONG_REQUEST, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
         s = -1;
         goto clean;
@@ -1536,7 +1536,7 @@ int handleRequest(PCONN_CTXT conn_ctxt, uint8_t* data_ptr, size_t data_size)
             && dirExists(full_path) 
             && strcmp(full_path, conn_ctxt->share_root) != 0 )
         {
-            EPrintP("Sub dirs are not shared! (0x%x)\n", -1);
+            EPrint("Sub dirs are not shared! (0x%x)\n", -1);
             s = sendNotice(FS_ERROR_PATH_FORBIDDEN, i + 1, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
             if ( s != 0 )
                 goto clean;
@@ -1547,7 +1547,7 @@ int handleRequest(PCONN_CTXT conn_ctxt, uint8_t* data_ptr, size_t data_size)
         {
             if ( !dirExists(full_path) )
             {
-                EPrintP("Listing needs a directory! (0x%x)\n", -1);
+                EPrint("Listing needs a directory! (0x%x)\n", -1);
                 s = sendNotice(FS_ERROR_WRONG_REQUEST, i + 1, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
                 if ( s != 0 )
                     goto clean;

@@ -167,20 +167,20 @@ int __cdecl main(int argc, char* argv[])
         if ( !s )
         {
             s = getLastError();
-            EPrint(s, "Key file \"%s\" not found!", key_path);
+            EPrint("Key file \"%s\" not found! (0x%x)", key_path, s);
             return s;
         }
         if ( !fileExists(full_key_path) )
         {
             s = -2;
-            EPrint(s, "Key file \"%s\" not found!", key_path);
+            EPrint("Key file \"%s\" not found! (0x%x)", key_path, s);
             return s;
         }
         s = c_init(full_key_path, (flags&FLAG_SERVER)?INIT_PRIV_KEY:INIT_PUB_KEY);
         if ( s != 0 )
         {
             s = -4;
-            EPrint(s, "Init key failed.\n");
+            EPrint("Init key failed! (0x%x)\n", s);
             goto clean;
         }
     }
@@ -190,7 +190,7 @@ int __cdecl main(int argc, char* argv[])
     s = initConnection(&addr_info, family, ip, port, &sock, (flags&FLAG_SERVER)?AI_PASSIVE:0);
     if ( s != 0 )
     {
-        EPrint(s, "initConnection failed.\n");
+        EPrint("initConnection failed! (0x%x)\n", s);
         goto clean;
     }
 
@@ -274,7 +274,7 @@ int parseParams(
     if ( paths == NULL )
     {
         s = -1;
-        EPrintP("Allocating path list failed! (0x%x)\n", s);
+        EPrint("Allocating path list failed! (0x%x)\n", s);
         return s;
     }
     
@@ -328,7 +328,7 @@ int parseParams(
             if ( parseIpFamily(*ip, family) != 0 )
             {
                 s = -1;
-                EPrintP("Invalid ip address \"%s\"! (0x%x)\n", *ip, s);
+                EPrint("Invalid ip address \"%s\"! (0x%x)\n", *ip, s);
                 break;
             }
 
@@ -407,7 +407,7 @@ int parseParams(
         else if ( arg[0] == LIN_PARAM_IDENTIFIER || arg[0] == PARAM_IDENTIFIER )
         {
             s = -1;
-            EPrintP("Unknown option \"%s\"! (0x%x)\n", arg, s);
+            EPrint("Unknown option \"%s\"! (0x%x)\n", arg, s);
             break;
         }
         else
@@ -421,7 +421,7 @@ int parseParams(
     {
         // a branch stopped parsing without an error code
         s = -1;
-        EPrintP("Invalid arg \"%s\"! (0x%x)\n", argv[i], s);
+        EPrint("Invalid arg \"%s\"! (0x%x)\n", argv[i], s);
     }
 
     if ( s == 0 )
@@ -462,27 +462,27 @@ int checkParams(
     if ( !f || (f & (f - 1)) != 0 )
     {
         s = -1;
-        EPrintP("No valid mode set. Either set server (recv|share) or client (send|get|list) mode!\n");
+        EPrint("No valid mode set. Either set server (recv|share) or client (send|get|list) mode!\n");
     }
 
     uint16_t op = flags & (FLAG_SEND|FLAG_GET|FLAG_LIST);
     if ( (flags & FLAG_CLIENT) && ( !op || (op & (op - 1)) != 0 ) )
     {
         s = -1;
-        EPrintP("No valid client operation set. Either set send, get or list!\n");
+        EPrint("No valid client operation set. Either set send, get or list!\n");
     }
 
     if ( flags & FLAG_ENCRYPTED && key_path == NULL )
     {
         s = -1;
-        EPrintP("A key is required for encryption!\n");
+        EPrint("A key is required for encryption!\n");
     }
     if ( flags & FLAG_CLIENT )
     {
         if ( ip == NULL )
         {
             s = -1;
-            EPrintP("No ip set! Set it with %ca <ip>.\n", PARAM_IDENTIFIER);
+            EPrint("No ip set! Set it with %ca <ip>.\n", PARAM_IDENTIFIER);
         }
         if ( flags & FLAG_SEND )
         {
@@ -490,7 +490,7 @@ int checkParams(
                 || ( !fileExists(argv[start_i]) && !dirExists(argv[start_i]) ) )
             {
                 s = -1;
-                EPrintP("No (valid) path set!\n");
+                EPrint("No (valid) path set!\n");
             }
         }
         else if ( flags & FLAG_GET )
@@ -498,12 +498,12 @@ int checkParams(
             if ( start_i >= argc )
             {
                 s = -1;
-                EPrintP("No remote path set!\n");
+                EPrint("No remote path set!\n");
             }
             if ( out_dir == NULL || !dirExists(out_dir) )
             {
                 s = -1;
-                EPrintP("No (valid) output dir set!\n");
+                EPrint("No (valid) output dir set!\n");
             }
         }
     }
@@ -512,18 +512,18 @@ int checkParams(
         if ( start_i >= argc || !dirExists(argv[start_i]) )
         {
             s = -1;
-            EPrintP("No (valid) shared dir set!\n");
+            EPrint("No (valid) shared dir set!\n");
         }
     }
     if ( port == NULL )
     {
         s = -1;
-        EPrintP("No port set! Set it with %cp <port>.\n", PARAM_IDENTIFIER);
+        EPrint("No port set! Set it with %cp <port>.\n", PARAM_IDENTIFIER);
     }
     if ( family != AF_INET && family != AF_INET6 )
     {
         s = -1;
-        EPrintP("Unknown ip version!\n");
+        EPrint("Unknown ip version!\n");
     }
     if ( s != 0 )
     {

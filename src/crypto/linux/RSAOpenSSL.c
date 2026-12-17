@@ -26,7 +26,7 @@ int RSA_init(
 //    ctxt->ctx = EVP_CIPHER_CTX_new();
 //    if ( !ctxt->ctx )
 //    {
-//        printf("ERROR (0x%lx): Creating cipher context failed.\n", ERR_get_error());
+//        EPrint("Creating cipher context failed! (0x%lx)\n", ERR_get_error());
 //        return -1;
 //    }
 
@@ -61,7 +61,7 @@ int RSA_importPubKeyFromFile(
                                          propq);
     if ( ectx == NULL )
     {
-        EPrint((int)ERR_get_error(), "OSSL_DECODER_CTX_new_for_pkey failed.\n");
+        EPrint("OSSL_DECODER_CTX_new_for_pkey failed! (0x%x)\n", (int)ERR_get_error());
         return -1;
     }
     DPrint("pkey: %p\n", (void*)pkey);
@@ -72,7 +72,7 @@ int RSA_importPubKeyFromFile(
     file = fopen(path, "rb");
     if ( !file )
     {
-        EPrint(errno, "fopen \"%s\" failed.\n", path);
+        EPrint("fopen \"%s\" failed! (0x%x)\n", path, errno);
         s = -1;
         goto clean;
     }
@@ -80,7 +80,7 @@ int RSA_importPubKeyFromFile(
     b = OSSL_DECODER_from_fp(ectx, file);
     if ( !b )
     {
-        EPrint((int)ERR_get_error(), "OSSL_DECODER_from_fp failed.\n");
+        EPrint("OSSL_DECODER_from_fp failed! (0x%x)\n", (int)ERR_get_error());
         s = -1;
         goto clean;
     }
@@ -91,7 +91,7 @@ int RSA_importPubKeyFromFile(
     ctxt->pub_ctx = EVP_PKEY_CTX_new(ctxt->pub_key, NULL);
     if ( ctxt->pub_ctx == NULL )
     {
-        EPrint((int)ERR_get_error(), "EVP_PKEY_CTX_new failed.\n");
+        EPrint("EVP_PKEY_CTX_new failed! (0x%x)\n", (int)ERR_get_error());
         s = -4;
         goto clean;
     }
@@ -161,7 +161,7 @@ int RSA_importPrivKeyFromFile(
                                          propq);
     if ( ectx == NULL )
     {
-        EPrint((int)ERR_get_error(), "OSSL_DECODER_CTX_new_for_pkey failed.\n");
+        EPrint("OSSL_DECODER_CTX_new_for_pkey failed! (0x%x)\n", (int)ERR_get_error());
         return -1;
     }
     DPrint("pkey: %p\n", (void*)pkey);
@@ -179,7 +179,7 @@ int RSA_importPrivKeyFromFile(
     file = fopen(path, "rb");
     if ( !file )
     {
-        EPrint(errno, "fopen \"%s\" failed.\n", path);
+        EPrint("fopen \"%s\" failed! (0x%x)\n", path, errno);
         s = -1;
         goto clean;
     }
@@ -187,7 +187,7 @@ int RSA_importPrivKeyFromFile(
     b = OSSL_DECODER_from_fp(ectx, file);
     if ( !b )
     {
-        EPrint((int)ERR_get_error(), "OSSL_DECODER_from_fp failed.\n");
+        EPrint("OSSL_DECODER_from_fp failed! (0x%x)\n", (int)ERR_get_error());
         s = -1;
         goto clean;
     }
@@ -198,7 +198,7 @@ int RSA_importPrivKeyFromFile(
     ctxt->priv_ctx = EVP_PKEY_CTX_new(ctxt->priv_key, NULL);
     if ( ctxt->priv_ctx == NULL )
     {
-        EPrint((int)ERR_get_error(), "EVP_PKEY_CTX_new failed.\n");
+        EPrint("EVP_PKEY_CTX_new failed! (0x%x)\n", (int)ERR_get_error());
         s = -4;
         goto clean;
     }
@@ -242,7 +242,7 @@ int RSA_encrypt(
     status = EVP_PKEY_encrypt_init(ctxt->pub_ctx);
     if ( status != 1 )
     {
-        EPrint((int)ERR_get_error(), "EVP_PKEY_encrypt_init failed.\n");
+        EPrint("EVP_PKEY_encrypt_init failed! (0x%x)\n", (int)ERR_get_error());
         status = -1;
         goto clean;
     }
@@ -250,7 +250,7 @@ int RSA_encrypt(
     status = EVP_PKEY_CTX_set_rsa_padding(ctxt->pub_ctx, ctxt->padding);
     if ( status != 1 )
     {
-        EPrint((int)ERR_get_error(), "EVP_PKEY_CTX_set_rsa_padding failed.\n");
+        EPrint("EVP_PKEY_CTX_set_rsa_padding failed! (0x%x)\n", (int)ERR_get_error());
         status = -1;
         goto clean;
     }
@@ -259,7 +259,7 @@ int RSA_encrypt(
     status = EVP_PKEY_encrypt(ctxt->pub_ctx, NULL, &req_size, plain, plain_ln);
     if ( status != 1 )
     {
-        EPrint((int)ERR_get_error(), "VP_PKEY_encrypt get size failed.\n");
+        EPrint("VP_PKEY_encrypt get size failed! (0x%x)\n", (int)ERR_get_error());
         status = -2;
         goto clean;
     }
@@ -270,7 +270,7 @@ int RSA_encrypt(
         *encrypted = (uint8_t*)OPENSSL_malloc(req_size);
         if ( *encrypted == NULL )
         {
-            EPrint(errno, "OPENSSL_malloc out failed.\n");
+            EPrint("OPENSSL_malloc out failed! (0x%x)\n", errno);
             status = -3;
             goto clean;
         }
@@ -279,7 +279,7 @@ int RSA_encrypt(
     {
         if ( req_size > *encrypted_ln )
         {
-            EPrint(-1, "Error: Provided encryption buffer[0x%x] is too small! 0x%zx needed.\n", *encrypted_ln, req_size);
+            EPrint("Error: Provided encryption buffer[0x%x] is too small! 0x%zx needed.\n", *encrypted_ln, req_size);
             status = -3;
             goto clean;
         }
@@ -288,7 +288,7 @@ int RSA_encrypt(
     status = EVP_PKEY_encrypt(ctxt->pub_ctx, *encrypted, &req_size, plain, plain_ln);
     if ( status != 1 )
     {
-        EPrint((int)ERR_get_error(), "EVP_PKEY_CTX_set_rsa_padding failed.\n");
+        EPrint("EVP_PKEY_CTX_set_rsa_padding failed! (0x%x)\n", (int)ERR_get_error());
         status = -4;
         goto clean;
     }
@@ -315,7 +315,7 @@ int RSA_decrypt(
     status = EVP_PKEY_decrypt_init(ctxt->priv_ctx);
     if ( status != 1 )
     {
-        EPrint((int)ERR_get_error(), "EVP_PKEY_decrypt_init failed.\n");
+        EPrint("EVP_PKEY_decrypt_init failed! (0x%x)\n", (int)ERR_get_error());
         status = -1;
         goto clean;
     }
@@ -323,7 +323,7 @@ int RSA_decrypt(
     status = EVP_PKEY_CTX_set_rsa_padding(ctxt->priv_ctx, ctxt->padding);
     if ( status != 1 )
     {
-        EPrint((int)ERR_get_error(), "EVP_PKEY_CTX_set_rsa_padding failed.\n");
+        EPrint("EVP_PKEY_CTX_set_rsa_padding failed! (0x%x)\n", (int)ERR_get_error());
         status = -2;
         goto clean;
     }
@@ -332,7 +332,7 @@ int RSA_decrypt(
     status = EVP_PKEY_decrypt(ctxt->priv_ctx, NULL, &req_size, encrypted, encrypted_ln);
     if ( status != 1 )
     {
-        EPrint((int)ERR_get_error(), "EVP_PKEY_decrypt get size failed.\n");
+        EPrint("EVP_PKEY_decrypt get size failed! (0x%x)\n", (int)ERR_get_error());
         status = -3;
         goto clean;
     }
@@ -343,7 +343,7 @@ int RSA_decrypt(
         *plain = (uint8_t*)OPENSSL_malloc(req_size);
         if ( *plain == NULL )
         {
-            EPrint(errno, "OPENSSL_malloc decryption failed.\n");
+            EPrint("OPENSSL_malloc decryption failed! (0x%x)\n", errno);
             status = -4;
             goto clean;
         }
@@ -352,7 +352,7 @@ int RSA_decrypt(
     {
         if ( req_size > *plain_ln )
         {
-            EPrint(-1, "Provided decryption buffer[0x%x] is too small! 0x%zx needed.\n", *plain_ln, req_size);
+            EPrint("Provided decryption buffer[0x%x] is too small! 0x%zx needed.\n", *plain_ln, req_size);
             status = -4;
             goto clean;
         }
@@ -361,7 +361,7 @@ int RSA_decrypt(
     status = EVP_PKEY_decrypt(ctxt->priv_ctx, *plain, &req_size, encrypted, encrypted_ln);
     if ( status != 1 )
     {
-        EPrint((int)ERR_get_error(), "EVP_PKEY_decrypt failed.\n");
+        EPrint("EVP_PKEY_decrypt failed! (0x%x)\n", (int)ERR_get_error());
         status = -5;
         goto clean;
     }
@@ -398,7 +398,7 @@ int RSA_signHash(
     if ( s <= 0 )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR (0x%lx): EVP_DigestSignInit failed.\n", ERR_get_error());
+        EPrint("EVP_DigestSignInit failed! (0x%lx)\n", ERR_get_error());
 #endif
         goto clean;
     }
@@ -408,7 +408,7 @@ int RSA_signHash(
     if ( s <= 0 )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR (0x%lx): EVP_DigestSignUpdate failed.\n", ERR_get_error());
+        EPrint("EVP_DigestSignUpdate failed! (0x%lx)\n", ERR_get_error());
 #endif
         goto clean;
     }
@@ -420,7 +420,7 @@ int RSA_signHash(
     if ( s <= 0 )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR (0x%lx): EVP_DigestSignFinal failed.\n", ERR_get_error());
+        EPrint("EVP_DigestSignFinal failed! (0x%lx)\n", ERR_get_error());
 #endif
         goto clean;
     }
@@ -455,7 +455,7 @@ int RSA_signHash(
     if ( s <= 0 )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR (0x%lx): EVP_DigestSignFinal failed.\n", ERR_get_error());
+        EPrint("EVP_DigestSignFinal failed! (0x%lx)\n", ERR_get_error());
 #endif
         goto clean;
     }
@@ -495,7 +495,7 @@ int RSA_verifyHash(
     if ( s <= 0 )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR (0x%lx): EVP_DigestVerifyInit failed.\n", ERR_get_error());
+        EPrint("EVP_DigestVerifyInit failed! (0x%lx)\n", ERR_get_error());
 #endif
         goto clean;
     }
@@ -505,7 +505,7 @@ int RSA_verifyHash(
     if ( s <= 0 )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR (0x%lx): EVP_DigestVerifyUpdate failed.\n", ERR_get_error());
+        EPrint("EVP_DigestVerifyUpdate failed! (0x%lx)\n", ERR_get_error());
 #endif
         goto clean;
     }
@@ -514,7 +514,7 @@ int RSA_verifyHash(
     if ( s <= 0 )
     {
 #ifdef ERROR_PRINT
-        printf("ERROR (0x%lx): EVP_DigestVerifyFinal failed.\n", ERR_get_error());
+        EPrint("EVP_DigestVerifyFinal failed! (0x%lx)\n", ERR_get_error());
 #endif
         goto clean;
     }
@@ -554,27 +554,21 @@ int RSA_signHash2(
     s = EVP_PKEY_sign_init(ctxt->priv_ctx);
     if ( s <= 0 )
     {
-#ifdef ERROR_PRINT
-        printf("ERROR (0x%lx): EVP_PKEY_sign_init failed.\n", ERR_get_error());
-#endif
+        EPrint("EVP_PKEY_sign_init failed! (0x%lx)\n", ERR_get_error());
         goto clean;
     }
 
     s = EVP_PKEY_CTX_set_rsa_padding(ctxt->priv_ctx, ctxt->padding);
     if ( s <= 0 )
     {
-#ifdef ERROR_PRINT
-        printf("ERROR (0x%lx): EVP_PKEY_sign_init failed.\n", ERR_get_error());
-#endif
+        EPrint("EVP_PKEY_sign_init failed! (0x%lx)\n", ERR_get_error());
         goto clean;
     }
 
     s = EVP_PKEY_CTX_set_signature_md(ctxt->priv_ctx, EVP_sha256());
     if ( s <= 0 )
     {
-#ifdef ERROR_PRINT
-        printf("ERROR (0x%lx): EVP_PKEY_sign_init failed.\n", ERR_get_error());
-#endif
+        EPrint("EVP_PKEY_sign_init failed! (0x%lx)\n", ERR_get_error());
         goto clean;
     }
 
@@ -582,9 +576,7 @@ int RSA_signHash2(
     s = EVP_PKEY_sign(ctxt->priv_ctx, NULL, &req_size, hash, hash_ln) ;
     if ( s <= 0 )
     {
-#ifdef ERROR_PRINT
-        printf("ERROR (0x%lx): EVP_PKEY_sign get size failed.\n", ERR_get_error());
-#endif
+        EPrint("EVP_PKEY_sign get size failed! (0x%lx)\n", ERR_get_error());
         goto clean;
     }
 
@@ -616,9 +608,7 @@ int RSA_signHash2(
     s = EVP_PKEY_sign(ctxt->priv_ctx, *signature, &req_size, hash, hash_ln);
     if ( s <= 0 )
     {
-#ifdef ERROR_PRINT
-        printf("ERROR (0x%lx): EVP_PKEY_sign failed.\n", ERR_get_error());
-#endif
+        EPrint("EVP_PKEY_sign failed! (0x%lx)\n", ERR_get_error());
         goto clean;
     }
 
@@ -653,27 +643,21 @@ int RSA_verifyHash2(
     s = EVP_PKEY_verify_init(ctxt->pub_ctx);
     if ( s <= 0)
     {
-#ifdef ERROR_PRINT
-        printf("ERROR (0x%lx): EVP_PKEY_verify_init failed.\n", ERR_get_error());
-#endif
+        EPrint("EVP_PKEY_verify_init failed! (0x%lx)\n", ERR_get_error());
         goto clean;
     }
 
     s = EVP_PKEY_CTX_set_rsa_padding(ctxt->pub_ctx, ctxt->padding);
     if ( s <= 0 )
     {
-#ifdef ERROR_PRINT
-        printf("ERROR (0x%lx): EVP_PKEY_CTX_set_rsa_padding failed.\n", ERR_get_error());
-#endif
+        EPrint("EVP_PKEY_CTX_set_rsa_padding failed! (0x%lx)\n", ERR_get_error());
         goto clean;
     }
 
     s = EVP_PKEY_CTX_set_signature_md(ctxt->pub_ctx, EVP_sha256());
     if ( s <= 0 )
     {
-#ifdef ERROR_PRINT
-        printf("ERROR (0x%lx): EVP_PKEY_CTX_set_signature_md failed.\n", ERR_get_error());
-#endif
+        EPrint("EVP_PKEY_CTX_set_signature_md failed! (0x%lx)\n", ERR_get_error());
         goto clean;
     }
 
@@ -681,9 +665,7 @@ int RSA_verifyHash2(
     s = EVP_PKEY_verify(ctxt->pub_ctx, signature, signature_ln, hash, hash_ln);
     if ( s <= 0 )
     {
-#ifdef ERROR_PRINT
-        printf("ERROR (0x%lx): EVP_PKEY_verify failed.\n", ERR_get_error());
-#endif
+        EPrint("EVP_PKEY_verify failed! (0x%lx)\n", ERR_get_error());
         goto clean;
     }
 

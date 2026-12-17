@@ -36,7 +36,7 @@ int initConnection(
     s = getaddrinfo(ip, port_str, &hints, addr_info);
     if ( s != 0 || (*addr_info)->ai_addr == NULL)
     {
-        EPrint(s, "getaddrinfo failed with error\n");
+        EPrint("getaddrinfo failed! (0x%x)\n", s);
         s = -1;
         goto clean;
     }
@@ -49,7 +49,7 @@ int initConnection(
     if ( *sock == INVALID_SOCKET )
     {
         s = getLastSError();
-        EPrint(s, "Could not create socket.\n");
+        EPrint("Could not create socket! (0x%x)\n", s);
         goto clean;
     }
     
@@ -71,7 +71,7 @@ int connectSock(
     s = connect(sock , addr_info->ai_addr, (int)addr_info->ai_addrlen);
     if ( s < 0)
     {
-        EPrintP("connect failed! (0x%x)\n", s);
+        EPrint("connect failed! (0x%x)\n", s);
 #if defined(ERROR_PRINT) && defined(_WIN32)
         s = getLastSError();
         if ( s == WSAESHUTDOWN )
@@ -177,7 +177,7 @@ int printLocalAddresses()
     if ( gethostname(ac, sizeof(ac)) == SOCKET_ERROR )
     {
         s = getLastSError();
-        EPrintP("Getting local host name failed! (0x%x)\n", s);
+        EPrint("Getting local host name failed! (0x%x)\n", s);
         return s;
     }
     printf("Host name is %s\n",  ac);
@@ -186,7 +186,7 @@ int printLocalAddresses()
     if ( phe == 0 )
     {
         s = getLastSError();
-        EPrintP("Bad host lookup! (0x%x)\n", s);
+        EPrint("Bad host lookup! (0x%x)\n", s);
         return s;
     }
 

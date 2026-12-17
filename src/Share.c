@@ -72,7 +72,7 @@ int resolveSharePath(
     if ( root == NULL || root[0] == 0 )
     {
         s = SHARE_PATH_NO_ROOT;
-        EPrintP("No shared dir set! (0x%x)\n", s);
+        EPrint("No shared dir set! (0x%x)\n", s);
         goto clean;
     }
 
@@ -90,7 +90,7 @@ int resolveSharePath(
     if ( isAbsolutePath(rel) )
     {
         s = SHARE_PATH_ABSOLUTE;
-        EPrintP("Absolute paths are not accepted! (0x%x)\n", s);
+        EPrint("Absolute paths are not accepted! (0x%x)\n", s);
         goto clean;
     }
 
@@ -101,7 +101,7 @@ int resolveSharePath(
     if ( bw < 0 || (uint32_t)bw >= MAX_PATH )
     {
         s = SHARE_PATH_TOO_LONG;
-        EPrintP("Requested path too long! (0x%x)\n", s);
+        EPrint("Requested path too long! (0x%x)\n", s);
         goto clean;
     }
     convertPathSeparator(tmp_path);
@@ -112,7 +112,7 @@ int resolveSharePath(
     if ( !cb || cb >= full_path_size )
     {
         s = SHARE_PATH_UNRESOLVED;
-        EPrintP("Requested path \"%s\" not found! (0x%x)\n", rel, s);
+        EPrint("Requested path \"%s\" not found! (0x%x)\n", rel, s);
         goto clean;
     }
 
@@ -120,7 +120,7 @@ int resolveSharePath(
         || ( full_path[root_ln] != PATH_SEPARATOR && full_path[root_ln] != 0 ) )
     {
         s = SHARE_PATH_OUTSIDE;
-        EPrintP("Requested path \"%s\" is outside of the shared dir! (0x%x)\n", rel, s);
+        EPrint("Requested path \"%s\" is outside of the shared dir! (0x%x)\n", rel, s);
         goto clean;
     }
 
@@ -129,7 +129,7 @@ int resolveSharePath(
         && strchr(&full_path[root_ln + 1], PATH_SEPARATOR) != NULL )
     {
         s = SHARE_PATH_SUB_DIR;
-        EPrintP("Sub dirs are not shared! (0x%x)\n", s);
+        EPrint("Sub dirs are not shared! (0x%x)\n", s);
         goto clean;
     }
     
@@ -138,7 +138,7 @@ int resolveSharePath(
     if ( !fileExists(full_path) && !dirExists(full_path) )
     {
         s = SHARE_PATH_NOT_FOUND;
-        EPrintP("Requested path \"%s\" not found! (0x%x)\n", rel, s);
+        EPrint("Requested path \"%s\" not found! (0x%x)\n", rel, s);
         goto clean;
     }
 
@@ -189,7 +189,7 @@ static void listCB(char* file, char* base_name, void* p)
         tmp = (uint8_t*)realloc(params->entries, params->entries_capacity << 1);
         if ( tmp == NULL )
         {
-            EPrintP("Growing listing buffer failed! (0x%x)\n", -1);
+            EPrint("Growing listing buffer failed! (0x%x)\n", -1);
             params->failed = 1;
             return;
         }
@@ -239,7 +239,7 @@ int buildListing(
     params.entries = (uint8_t*)malloc(params.entries_capacity);
     if ( params.entries == NULL )
     {
-        EPrintP("Malloc listing buffer failed! (0x%x)\n", -1);
+        EPrint("Malloc listing buffer failed! (0x%x)\n", -1);
         return -1;
     }
 
@@ -249,7 +249,7 @@ int buildListing(
 
     if ( !actOnFilesInDir(start, &listCB, NULL, act_flags, &params, &killed) )
     {
-        EPrintP("Listing dir \"%s\" failed! (0x%x)\n", start, -3);
+        EPrint("Listing dir \"%s\" failed! (0x%x)\n", start, -3);
         free(params.entries);
         FLeave();
         return -3;

@@ -165,7 +165,7 @@ NTSTATUS RSA_init(
     );
     if ( status != 0 )
     {
-        EPrintP("BCryptOpenAlgorithmProvider failed! (0x%x)\n", status);
+        EPrint("BCryptOpenAlgorithmProvider failed! (0x%x)\n", status);
         return status;
     }
 
@@ -333,7 +333,7 @@ NTSTATUS RSA_pub_derBlobToWcBlob(
     {
         //status = STATUS_UNSUCCESSFUL;
         status = GetLastError();
-        EPrintP("CryptDecodeObjectEx failed 1! (0x%x)\n", status);
+        EPrint("CryptDecodeObjectEx failed 1! (0x%x)\n", status);
         goto clean;
     }
     
@@ -368,7 +368,7 @@ NTSTATUS RSA_pub_derBlobToWcBlob(
     if ( !b )
     {
         status = GetLastError();
-        EPrintP("CryptDecodeObjectEx failed 2! (0x%x)\n", status);
+        EPrint("CryptDecodeObjectEx failed 2! (0x%x)\n", status);
         goto clean;
     }
 #ifdef DEBUG_PRINT
@@ -380,7 +380,7 @@ NTSTATUS RSA_pub_derBlobToWcBlob(
     if ( wc_blob_pk->magic != BCRYPT_RSAPUBLIC_MAGIC )
     {
         status = STATUS_UNSUCCESSFUL;
-        EPrintP("Not a RSA public key! (0x%x)\n", status);
+        EPrint("Not a RSA public key! (0x%x)\n", status);
         goto clean;
     }
 
@@ -439,7 +439,7 @@ NTSTATUS RSA_pub_wcBlobToBcBlob(
     if ( blobBuffer == NULL )
     {
         status = STATUS_INSUFFICIENT_RESOURCES;
-        EPrintP("LocalAlloc failed! (0x%x)\n", status);
+        EPrint("LocalAlloc failed! (0x%x)\n", status);
         goto clean;
     }
     RtlZeroMemory(blobBuffer, blob_ln);
@@ -548,7 +548,7 @@ NTSTATUS RSA_priv_derBlobToWcBlob(
     {
         status = GetLastError();
         //status = STATUS_UNSUCCESSFUL;
-        EPrintP("CryptDecodeObjectEx failed 1! (0x%x)\n", status);
+        EPrint("CryptDecodeObjectEx failed 1! (0x%x)\n", status);
         goto clean;
     }
 #ifdef DEBUG_PRINT
@@ -562,7 +562,7 @@ NTSTATUS RSA_priv_derBlobToWcBlob(
     if ( wc_blob_pk->magic != BCRYPT_RSAPRIVATE_MAGIC )
     {
         status = STATUS_UNSUCCESSFUL;
-        EPrintP("Not a RSA private key! (0x%x)\n", status);
+        EPrint("Not a RSA private key! (0x%x)\n", status);
         goto clean;
     }
     *wc_blob = (BLOBHEADER*)(&key_bytes[0]);
@@ -631,7 +631,7 @@ NTSTATUS RSA_priv_wcBlobToBcBlob(
     if ( blobBuffer == NULL )
     {
         status = STATUS_INSUFFICIENT_RESOURCES;
-        EPrintP("LocalAlloc failed! (0x%x)\n", status);
+        EPrint("LocalAlloc failed! (0x%x)\n", status);
         goto clean;
     }
     RtlZeroMemory(blobBuffer, blob_ln);
@@ -728,7 +728,7 @@ NTSTATUS RSA_importPubKeyFromFile(
     if ( type == KEY_TYPE_NONE )
     {
         status = STATUS_INVALID_PARAMETER;
-        EPrintP("Unknown key type! (0x%x)\n", status);
+        EPrint("Unknown key type! (0x%x)\n", status);
         return status;
     }
 
@@ -753,7 +753,7 @@ NTSTATUS RSA_importPubKeyFromFile(
         status = RSA_pub_derBlobToWcBlob(key_file_bytes, key_file_bytes_ln, &wc_blob, &wc_blob_ln);
         if ( status != 0 )
         {
-            EPrintP("RSA_pub_derBlobToWcBlob failed! (0x%x)\n", status);
+            EPrint("RSA_pub_derBlobToWcBlob failed! (0x%x)\n", status);
             goto clean;
         }
 #ifdef DEBUG_PRINT
@@ -767,7 +767,7 @@ NTSTATUS RSA_importPubKeyFromFile(
         status = RSA_pub_wcBlobToBcBlob(wc_blob_pk, &blob, &blob_ln);
         if ( status != 0 )
         {
-            EPrintP("RSA_pub_wcBlobToBcBlob failed! (0x%x)\n", status);
+            EPrint("RSA_pub_wcBlobToBcBlob failed! (0x%x)\n", status);
             goto clean;
         }
     }
@@ -784,7 +784,7 @@ NTSTATUS RSA_importPubKeyFromFile(
         if ( blob->Magic != BCRYPT_RSAPUBLIC_MAGIC )
         {
             status = STATUS_UNSUCCESSFUL;
-            EPrintP("Not an RSA public key. (0x%x)\n", status);
+            EPrint("Not an RSA public key. (0x%x)\n", status);
             goto clean;
         }
 
@@ -795,7 +795,7 @@ NTSTATUS RSA_importPubKeyFromFile(
     else
     {
         status = STATUS_UNSUCCESSFUL;
-        EPrintP("Unknown key type! (0x%x)\n", status);
+        EPrint("Unknown key type! (0x%x)\n", status);
         goto clean;
     }
 
@@ -810,7 +810,7 @@ NTSTATUS RSA_importPubKeyFromFile(
     );
     if ( status != 0 )
     {
-        EPrintP("BCryptImportKeyPair failed! (0x%x)\n", status);
+        EPrint("BCryptImportKeyPair failed! (0x%x)\n", status);
         goto clean;
     }
     DPrint("key: %p\n", ctxt->pub_key);
@@ -826,7 +826,7 @@ NTSTATUS RSA_importPubKeyFromFile(
         0);
     if ( status != 0 )
     {
-        EPrintP("BCryptGetProperty %ws failed! (0x%x)\n", BCRYPT_KEY_STRENGTH, status);
+        EPrint("BCryptGetProperty %ws failed! (0x%x)\n", BCRYPT_KEY_STRENGTH, status);
         goto clean;
     }
     ctxt->keyStrength = keyStrength;
@@ -859,7 +859,7 @@ NTSTATUS RSA_importPubKeyFromFile(
     if ( type != KEY_TYPE_BCBLOB )
     {
         status = STATUS_INVALID_PARAMETER;
-        EPrintP("Unsupported key type! (0x%x)\n", status);
+        EPrint("Unsupported key type! (0x%x)\n", status);
         return status;
     }
 
@@ -875,7 +875,7 @@ NTSTATUS RSA_importPubKeyFromFile(
     if ( blob->Magic != BCRYPT_RSAPUBLIC_MAGIC )
     {
         status = STATUS_UNSUCCESSFUL;
-        EPrintP("Not an RSA public key. (0x%x)\n", status);
+        EPrint("Not an RSA public key. (0x%x)\n", status);
         goto clean;
     }
 
@@ -890,7 +890,7 @@ NTSTATUS RSA_importPubKeyFromFile(
     );
     if ( status != 0 )
     {
-        EPrintP("BCryptImportKeyPair failed! (0x%x)\n", status);
+        EPrint("BCryptImportKeyPair failed! (0x%x)\n", status);
         goto clean;
     }
 
@@ -905,7 +905,7 @@ NTSTATUS RSA_importPubKeyFromFile(
         0);
     if ( status != 0 )
     {
-        EPrintP("BCryptGetProperty %ws failed! (0x%x)\n", BCRYPT_KEY_STRENGTH, status);
+        EPrint("BCryptGetProperty %ws failed! (0x%x)\n", BCRYPT_KEY_STRENGTH, status);
         goto clean;
     }
     ctxt->keyStrength = keyStrength;
@@ -955,7 +955,7 @@ NTSTATUS RSA_exportPubKeyToDER(
     );
     if ( status != 0 || blob_ln_res == 0 )
     {
-        EPrintP("BCryptExportKey failed! (0x%x)\n", status);
+        EPrint("BCryptExportKey failed! (0x%x)\n", status);
         goto clean;
     }
     
@@ -964,7 +964,7 @@ NTSTATUS RSA_exportPubKeyToDER(
     if ( buffer == NULL )
     {
         status = STATUS_INSUFFICIENT_RESOURCES;
-        EPrintP("LocalAlloc failed! (0x%x)\n", status);
+        EPrint("LocalAlloc failed! (0x%x)\n", status);
         goto clean;
     }
     RtlZeroMemory(buffer, blob_ln);
@@ -982,7 +982,7 @@ NTSTATUS RSA_exportPubKeyToDER(
     );
     if ( status != 0 || blob_ln_res == 0 )
     {
-        EPrintP("BCryptExportKey failed! (0x%x)\n", status);
+        EPrint("BCryptExportKey failed! (0x%x)\n", status);
         goto clean;
     }
     
@@ -1009,7 +1009,7 @@ NTSTATUS RSA_exportPubKeyToDER(
     if ( wc_buffer == NULL )
     {
         status = STATUS_INSUFFICIENT_RESOURCES;
-        EPrintP("LocalAlloc failed! (0x%x)\n", status);
+        EPrint("LocalAlloc failed! (0x%x)\n", status);
         goto clean;
     }
     RtlZeroMemory(wc_buffer, wc_blob_ln);
@@ -1048,7 +1048,7 @@ NTSTATUS RSA_exportPubKeyToDER(
     if ( !b )
     {
         status = GetLastError();
-        EPrintP("CryptEncodeObjectEx failed 1! (0x%x)\n", status);
+        EPrint("CryptEncodeObjectEx failed 1! (0x%x)\n", status);
         status = STATUS_UNSUCCESSFUL;
         goto clean;
     }
@@ -1107,7 +1107,7 @@ NTSTATUS RSA_exportPubKeyToDER(
     if ( !b )
     {
         status = GetLastError();
-        EPrintP("CryptEncodeObjectEx failed 3! (0x%x)\n", status);
+        EPrint("CryptEncodeObjectEx failed 3! (0x%x)\n", status);
         status = STATUS_UNSUCCESSFUL;
         goto clean;
     }
@@ -1120,7 +1120,7 @@ NTSTATUS RSA_exportPubKeyToDER(
     status = writeFileBytes(path, der_buffer, der_buffer_ln);
     if ( status != 0 )
     {
-        EPrintP("writeFileBytes failed! (0x%x)\n", status);
+        EPrint("writeFileBytes failed! (0x%x)\n", status);
         goto clean;
     }
 
@@ -1160,7 +1160,7 @@ NTSTATUS RSA_exportPubKeyToBLOB(
     );
     if ( status != 0 || blob_ln_res == 0 )
     {
-        EPrintP("BCryptExportKey failed! (0x%x)\n", status);
+        EPrint("BCryptExportKey failed! (0x%x)\n", status);
         goto clean;
     }
     
@@ -1169,7 +1169,7 @@ NTSTATUS RSA_exportPubKeyToBLOB(
     if ( buffer == NULL )
     {
         status = STATUS_INSUFFICIENT_RESOURCES;
-        EPrintP("LocalAlloc failed! (0x%x)\n", status);
+        EPrint("LocalAlloc failed! (0x%x)\n", status);
         goto clean;
     }
     RtlZeroMemory(buffer, blob_ln);
@@ -1187,7 +1187,7 @@ NTSTATUS RSA_exportPubKeyToBLOB(
     );
     if ( status != 0 || blob_ln_res == 0 )
     {
-        EPrintP("BCryptExportKey failed! (0x%x)\n", status);
+        EPrint("BCryptExportKey failed! (0x%x)\n", status);
         goto clean;
     }
     
@@ -1200,7 +1200,7 @@ NTSTATUS RSA_exportPubKeyToBLOB(
     status = writeFileBytes(path, (UCHAR*)blob, blob_ln);
     if ( status != 0 )
     {
-        EPrintP("writeFileBytes failed! (0x%x)\n", status);
+        EPrint("writeFileBytes failed! (0x%x)\n", status);
         goto clean;
     }
 
@@ -1240,7 +1240,7 @@ NTSTATUS RSA_importPrivKeyFromFile(
     if ( type == KEY_TYPE_NONE )
     {
         status = STATUS_INVALID_PARAMETER;
-        EPrintP("Unknown key type! (0x%x)\n", status);
+        EPrint("Unknown key type! (0x%x)\n", status);
         return status;
     }
 
@@ -1268,7 +1268,7 @@ NTSTATUS RSA_importPrivKeyFromFile(
         status = RSA_priv_derBlobToWcBlob(key_file_bytes, key_file_bytes_ln, &wc_blob, &wc_blob_ln);
         if ( status != 0 )
         {
-            EPrintP("RSA_priv_derBlobToWcBlob failed! (0x%x)\n", status);
+            EPrint("RSA_priv_derBlobToWcBlob failed! (0x%x)\n", status);
             goto clean;
         }
         wc_blob_pk = (RSAPUBKEY*)(wc_blob + 1);
@@ -1276,7 +1276,7 @@ NTSTATUS RSA_importPrivKeyFromFile(
         status = RSA_priv_wcBlobToBcBlob(wc_blob_pk, &blob, &blob_ln);
         if ( status != 0 )
         {
-            EPrintP("RSA_priv_wcBlobToBcBlob failed! (0x%x)\n", status);
+            EPrint("RSA_priv_wcBlobToBcBlob failed! (0x%x)\n", status);
             goto clean;
         }
     }
@@ -1288,14 +1288,14 @@ NTSTATUS RSA_importPrivKeyFromFile(
         if ( blob->Magic != BCRYPT_RSAPRIVATE_MAGIC )
         {
             status = STATUS_UNSUCCESSFUL;
-            EPrintP("Not an RSA public key. (0x%x)\n", status);
+            EPrint("Not an RSA public key. (0x%x)\n", status);
             goto clean;
         }
     }
     else
     {
         status = STATUS_UNSUCCESSFUL;
-        EPrintP("Unknown key type! (0x%x)\n", status);
+        EPrint("Unknown key type! (0x%x)\n", status);
         goto clean;
     }
 
@@ -1310,7 +1310,7 @@ NTSTATUS RSA_importPrivKeyFromFile(
     );
     if ( status != 0 )
     {
-        EPrintP("BCryptImportKeyPair failed! (0x%x)\n", status);
+        EPrint("BCryptImportKeyPair failed! (0x%x)\n", status);
         goto clean;
     }
     DPrint("key: %p\n", ctxt->priv_key);
@@ -1326,7 +1326,7 @@ NTSTATUS RSA_importPrivKeyFromFile(
         0);
     if ( status != 0 )
     {
-        EPrintP("BCryptGetProperty %ws failed! (0x%x)\n", BCRYPT_KEY_STRENGTH, status);
+        EPrint("BCryptGetProperty %ws failed! (0x%x)\n", BCRYPT_KEY_STRENGTH, status);
         goto clean;
     }
     ctxt->keyStrength = keyStrength;
@@ -1365,7 +1365,7 @@ NTSTATUS RSA_importPrivKeyFromFile(
     if ( type != KEY_TYPE_BCBLOB )
     {
         status = STATUS_INVALID_PARAMETER;
-        EPrintP("Unsupported key type! (0x%x)\n", status);
+        EPrint("Unsupported key type! (0x%x)\n", status);
         return status;
     }
 
@@ -1381,7 +1381,7 @@ NTSTATUS RSA_importPrivKeyFromFile(
     if ( blob->Magic != BCRYPT_RSAPRIVATE_MAGIC )
     {
         status = STATUS_UNSUCCESSFUL;
-        EPrintP("Not an RSA private key. (0x%x)\n", status);
+        EPrint("Not an RSA private key. (0x%x)\n", status);
         goto clean;
     }
 
@@ -1396,7 +1396,7 @@ NTSTATUS RSA_importPrivKeyFromFile(
     );
     if ( status != 0 )
     {
-        EPrintP("BCryptImportKeyPair failed! (0x%x)\n", status);
+        EPrint("BCryptImportKeyPair failed! (0x%x)\n", status);
         goto clean;
     }
 
@@ -1411,7 +1411,7 @@ NTSTATUS RSA_importPrivKeyFromFile(
         0);
     if ( status != 0 )
     {
-        EPrintP("BCryptGetProperty %ws failed! (0x%x)\n", BCRYPT_KEY_STRENGTH, status);
+        EPrint("BCryptGetProperty %ws failed! (0x%x)\n", BCRYPT_KEY_STRENGTH, status);
         goto clean;
     }
     ctxt->keyStrength = keyStrength;
@@ -1458,7 +1458,7 @@ NTSTATUS RSA_exportPrivKeyToDER(
     );
     if ( status != 0 || blob_ln_res == 0 )
     {
-        EPrintP("BCryptExportKey failed! (0x%x)\n", status);
+        EPrint("BCryptExportKey failed! (0x%x)\n", status);
         goto clean;
     }
     
@@ -1467,7 +1467,7 @@ NTSTATUS RSA_exportPrivKeyToDER(
     if ( buffer == NULL )
     {
         status = STATUS_INSUFFICIENT_RESOURCES;
-        EPrintP("LocalAlloc failed! (0x%x)\n", status);
+        EPrint("LocalAlloc failed! (0x%x)\n", status);
         goto clean;
     }
     RtlZeroMemory(buffer, blob_ln);
@@ -1485,7 +1485,7 @@ NTSTATUS RSA_exportPrivKeyToDER(
     );
     if ( status != 0 || blob_ln_res == 0 )
     {
-        EPrintP("BCryptExportKey failed! (0x%x)\n", status);
+        EPrint("BCryptExportKey failed! (0x%x)\n", status);
         goto clean;
     }
     
@@ -1664,7 +1664,7 @@ NTSTATUS RSA_exportPrivKeyToBLOB(
     );
     if ( status != 0 || blob_ln_res == 0 )
     {
-        EPrintP("BCryptExportKey failed! (0x%x)\n", status);
+        EPrint("BCryptExportKey failed! (0x%x)\n", status);
         goto clean;
     }
     
@@ -1673,7 +1673,7 @@ NTSTATUS RSA_exportPrivKeyToBLOB(
     if ( buffer == NULL )
     {
         status = STATUS_INSUFFICIENT_RESOURCES;
-        EPrintP("LocalAlloc failed! (0x%x)\n", status);
+        EPrint("LocalAlloc failed! (0x%x)\n", status);
         goto clean;
     }
     RtlZeroMemory(buffer, blob_ln);
@@ -1691,7 +1691,7 @@ NTSTATUS RSA_exportPrivKeyToBLOB(
     );
     if ( status != 0 || blob_ln_res == 0 )
     {
-        EPrintP("BCryptExportKey failed! (0x%x)\n", status);
+        EPrint("BCryptExportKey failed! (0x%x)\n", status);
         goto clean;
     }
     
@@ -1704,7 +1704,7 @@ NTSTATUS RSA_exportPrivKeyToBLOB(
     status = writeFileBytes(path, (UCHAR*)blob, blob_ln);
     if ( status != 0 )
     {
-        EPrintP("writeFileBytes failed! (0x%x)\n", status);
+        EPrint("writeFileBytes failed! (0x%x)\n", status);
         goto clean;
     }
 
@@ -1746,7 +1746,7 @@ NTSTATUS RSA_encrypt(
     );
     if ( status != 0 )
     {
-        EPrintP("BCryptEncrypt get size! (0x%x)\n", status);
+        EPrint("BCryptEncrypt get size! (0x%x)\n", status);
         goto clean;
     }
     DPrint("required_size: 0x%x\n", required_size);
@@ -1757,7 +1757,7 @@ NTSTATUS RSA_encrypt(
         if ( *encrypted == NULL )
         {
             status = STATUS_INSUFFICIENT_RESOURCES;
-            EPrintP("Malloc out buffer failed! (0x%x)\n", status);
+            EPrint("Malloc out buffer failed! (0x%x)\n", status);
             goto clean;
         }
     }
@@ -1766,7 +1766,7 @@ NTSTATUS RSA_encrypt(
         if ( required_size > *encrypted_ln )
         {
             status = STATUS_BUFFER_TOO_SMALL;
-            EPrintP("Provided encryption buffer[0x%x] is too small! 0x%x needed! (0x%x)\n", *encrypted_ln, required_size, status);
+            EPrint("Provided encryption buffer[0x%x] is too small! 0x%x needed! (0x%x)\n", *encrypted_ln, required_size, status);
             goto clean;
         }
     }
@@ -1789,7 +1789,7 @@ NTSTATUS RSA_encrypt(
     );
     if ( status != 0 )
     {
-        EPrintP("BCryptEncrypt failed! (0x%x)\n", status);
+        EPrint("BCryptEncrypt failed! (0x%x)\n", status);
         goto clean;
     }
 
@@ -1825,7 +1825,7 @@ NTSTATUS RSA_decrypt(
     );
     if ( status != 0 )
     {
-        EPrintP("BCryptDecrypt get size! (0x%x)\n", status);
+        EPrint("BCryptDecrypt get size! (0x%x)\n", status);
         goto clean;
     }
     DPrint("required_size: 0x%x\n", required_size);
@@ -1836,7 +1836,7 @@ NTSTATUS RSA_decrypt(
         if ( *plain == NULL )
         {
             status = STATUS_INSUFFICIENT_RESOURCES;
-            EPrintP("Malloc out buffer failed! (0x%x)\n", status);
+            EPrint("Malloc out buffer failed! (0x%x)\n", status);
             goto clean;
         }
     }
@@ -1845,7 +1845,7 @@ NTSTATUS RSA_decrypt(
         if ( required_size > *plain_ln )
         {
             status = STATUS_BUFFER_TOO_SMALL;
-            EPrintP("Provided plain buffer[0x%x] is too small! 0x%x needed! (0x%x)\n", *plain_ln, required_size, status);
+            EPrint("Provided plain buffer[0x%x] is too small! 0x%x needed! (0x%x)\n", *plain_ln, required_size, status);
             goto clean;
         }
     }
@@ -1868,7 +1868,7 @@ NTSTATUS RSA_decrypt(
     );
     if ( status != 0 )
     {
-        EPrintP("BCryptDecrypt failed! (0x%x)\n", status);
+        EPrint("BCryptDecrypt failed! (0x%x)\n", status);
         goto clean;
     }
     
@@ -1929,7 +1929,7 @@ NTSTATUS RSA_signHash(
     );
     if ( status != 0 )
     {
-        EPrintP("BCryptSignHash get size failed! (0x%x)\n", status);
+        EPrint("BCryptSignHash get size failed! (0x%x)\n", status);
         goto clean;
     }
     DPrint("required_size: 0x%x\n", required_size);
@@ -1940,7 +1940,7 @@ NTSTATUS RSA_signHash(
         if ( *signature == NULL )
         {
             status = STATUS_INSUFFICIENT_RESOURCES;
-            EPrintP("malloc out buffer failed! (0x%x)\n", status);
+            EPrint("malloc out buffer failed! (0x%x)\n", status);
             status = STATUS_NO_MEMORY;
             goto clean;
         }
@@ -1950,7 +1950,7 @@ NTSTATUS RSA_signHash(
         if ( required_size > *signature_ln )
         {
             status = STATUS_BUFFER_TOO_SMALL;
-            EPrintP("Provided plain buffer[0x%x] is too small! 0x%x needed! (0x%x)\n", *signature_ln, required_size, status);
+            EPrint("Provided plain buffer[0x%x] is too small! 0x%x needed! (0x%x)\n", *signature_ln, required_size, status);
             goto clean;
         }
     }
@@ -1968,7 +1968,7 @@ NTSTATUS RSA_signHash(
     );
     if ( status != 0 )
     {
-        EPrintP("BCryptSignHash failed! (0x%x)\n", status);
+        EPrint("BCryptSignHash failed! (0x%x)\n", status);
         goto clean;
     }
 
@@ -2026,7 +2026,7 @@ NTSTATUS RSA_verifyHash(
     );
     if ( status != 0 )
     {
-        EPrintP("BCryptVerifySignature failed! (0x%x)\n", status);
+        EPrint("BCryptVerifySignature failed! (0x%x)\n", status);
         goto clean;
     }
 
@@ -2159,7 +2159,7 @@ NTSTATUS loadFileBytes(
     {
         status = GetLastError();
         //status = STATUS_UNSUCCESSFUL;
-        EPrintP("Get full path failed for \"%s\"! (0x%x)\n", path, status);
+        EPrint("Get full path failed for \"%s\"! (0x%x)\n", path, status);
         status = STATUS_OBJECT_NAME_NOT_FOUND;
         goto clean;
     }
@@ -2170,7 +2170,7 @@ NTSTATUS loadFileBytes(
 #endif
     if ( status != 0 )
     {
-        EPrintP("RtlStringCchPrintfW failed! (0x%x)\n", status);
+        EPrint("RtlStringCchPrintfW failed! (0x%x)\n", status);
         goto clean;
     }
     wpath[MAX_PATH - 1] = 0;
@@ -2200,14 +2200,14 @@ NTSTATUS loadFileBytes(
     );
     if ( status != 0 )
     {
-        EPrintP("NtCreateFile failed! (0x%x)\n", status);
+        EPrint("NtCreateFile failed! (0x%x)\n", status);
         goto clean;
     }
 
     status = KGetFileSize(file, (PUINT64)&file_size);
     if ( status != 0 )
     {
-        EPrintP("KGetFileSize \"%s\" failed! (0x%x)\n", path, status);
+        EPrint("KGetFileSize \"%s\" failed! (0x%x)\n", path, status);
         status = STATUS_OBJECT_NAME_NOT_FOUND;
         goto clean;
     }
@@ -2216,7 +2216,7 @@ NTSTATUS loadFileBytes(
     if ( *buffer == NULL )
     {
         status = STATUS_INSUFFICIENT_RESOURCES;
-        EPrintP("Allocating buffer failed! (0x%x)\n", status);
+        EPrint("Allocating buffer failed! (0x%x)\n", status);
         status = STATUS_NO_MEMORY;
         goto clean;
     }
@@ -2237,14 +2237,14 @@ NTSTATUS loadFileBytes(
     );
     if ( status != 0 || iosb.Status != 0 )
     {
-        EPrintP("NtReadFile failed! (0x%x)\n", status);
+        EPrint("NtReadFile failed! (0x%x)\n", status);
         goto clean;
     }
     if ( (ULONG)iosb.Information > *buffer_ln )
     {
         status = STATUS_UNSUCCESSFUL;
         *buffer_ln = 0;
-        EPrintP("key_buffer to small. 0x%x needed! (0x%x)\n", (ULONG)iosb.Information, status);
+        EPrint("key_buffer to small. 0x%x needed! (0x%x)\n", (ULONG)iosb.Information, status);
         goto clean;
     }
     *buffer_ln = (ULONG)iosb.Information;
@@ -2300,7 +2300,7 @@ NTSTATUS writeFileBytes(
     if (!fpl)
     {
         status = GetLastError();
-        EPrintP("Get full path failed for \"%s\"! (0x%x)", path, status);
+        EPrint("Get full path failed for \"%s\"! (0x%x)", path, status);
         status = STATUS_OBJECT_NAME_NOT_FOUND;
         goto clean;
     }
@@ -2311,7 +2311,7 @@ NTSTATUS writeFileBytes(
 #endif
     if ( status != 0 )
     {
-        EPrintP("RtlStringCchPrintfW failed! (0x%x)\n", status);
+        EPrint("RtlStringCchPrintfW failed! (0x%x)\n", status);
         goto clean;
     }
     wpath[MAX_PATH - 1] = 0;
@@ -2341,7 +2341,7 @@ NTSTATUS writeFileBytes(
     );
     if ( status != 0 )
     {
-        EPrintP("NtCreateFile failed! (0x%x)\n", status);
+        EPrint("NtCreateFile failed! (0x%x)\n", status);
         goto clean;
     }
 
@@ -2359,7 +2359,7 @@ NTSTATUS writeFileBytes(
     );
     if ( status != 0 || iosb.Status != 0 )
     {
-        EPrintP("NtReadFile failed! (0x%x)\n", status);
+        EPrint("NtReadFile failed! (0x%x)\n", status);
         goto clean;
     }
 

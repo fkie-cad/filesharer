@@ -213,7 +213,7 @@ int runClient(
         if ( !cb )
         {
             s = getLastError();
-            EPrintP("Get full path failed! (0x%x)\n", s);
+            EPrint("Get full path failed! (0x%x)\n", s);
             break;
         }
         cropTrailingSlash(path);
@@ -232,7 +232,7 @@ int runClient(
         }
         else
         {
-            EPrintP("Path \"%s\" does not exist! (0x%x)\n", path, -1);
+            EPrint("Path \"%s\" does not exist! (0x%x)\n", path, -1);
             files_failed++;
             s = sendSkipNotice(sock, flags, FS_ERROR_PATH_NOT_FOUND, (size_t)j);
         }
@@ -303,7 +303,7 @@ static int sendKeyHeader(SOCKET sock, uint16_t flags, PFsKeyHeader key_header)
     s = saveFsKeyHeader(key_header);
     if ( s != 0 )
     {
-        EPrintP("saveFsKeyHeader failed! (0x%x)\n", s);
+        EPrint("saveFsKeyHeader failed! (0x%x)\n", s);
         goto clean;
     }
 
@@ -317,7 +317,7 @@ static int sendKeyHeader(SOCKET sock, uint16_t flags, PFsKeyHeader key_header)
         s = generateNonce(nonce, AES_GCM_NONCE_SIZE);
         if ( s != 0 )
         {
-            EPrintP("Generating Nonce failed! (0x%x)\n", s);
+            EPrint("Generating Nonce failed! (0x%x)\n", s);
             goto clean;
         }
         // prefix data with nonce [0:11] (tag goes to [12:27])
@@ -342,7 +342,7 @@ static int sendKeyHeader(SOCKET sock, uint16_t flags, PFsKeyHeader key_header)
         );
         if ( s != 0 )
         {
-            EPrintP("Encrypting key header failed! (0x%x)\n", s);
+            EPrint("Encrypting key header failed! (0x%x)\n", s);
             goto clean;
         }
         send_size = AES_GCM_PREFIX_SIZE + key_buffer_size;
@@ -360,7 +360,7 @@ static int sendKeyHeader(SOCKET sock, uint16_t flags, PFsKeyHeader key_header)
         );
         if ( s != 0 )
         {
-            EPrintP("Encrypting key header failed! (0x%x)\n", s);
+            EPrint("Encrypting key header failed! (0x%x)\n", s);
             goto clean;
         }
         send_size = key_buffer_size;
@@ -370,7 +370,7 @@ static int sendKeyHeader(SOCKET sock, uint16_t flags, PFsKeyHeader key_header)
     s = generateAESKey(key_header->secret, AES_SECRET_SIZE);
     if ( s != 0 )
     {
-        EPrintP("Generating AES key failed! (0x%x)\n", s);
+        EPrint("Generating AES key failed! (0x%x)\n", s);
         goto clean;
     }
 
@@ -381,7 +381,7 @@ static int sendKeyHeader(SOCKET sock, uint16_t flags, PFsKeyHeader key_header)
     if ( bytes_sent < 0 )
     {
         errsv = getLastSError();
-        EPrintP("Send key header failed! (0x%x)\n", errsv);
+        EPrint("Send key header failed! (0x%x)\n", errsv);
         s = -1;
         goto clean;
     }
@@ -478,7 +478,7 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
         s = sha256File(file_path, hash, SHA256_BYTES_LN);
         if ( s != 0 )
         {
-            EPrintP("Calculating hash failed! (0x%x)\n", s);
+            EPrint("Calculating hash failed! (0x%x)\n", s);
             goto exit;
         }
         printf("\r");
@@ -539,7 +539,7 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
     file_buffer = (uint8_t*)malloc(buffer_size);
     if ( file_buffer == NULL )
     {
-        EPrintP("malloc file_buffer failed! (0x%x)\n", getLastError());
+        EPrint("malloc file_buffer failed! (0x%x)\n", getLastError());
         s = -1;
         goto exit;
     }
@@ -551,7 +551,7 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
     if ( file == NULL )
     {
         // exit already got two newlines
-        EPrintP("Can't open file \"%s\"! (0x%x)", file_path, errsv);
+        EPrint("Can't open file \"%s\"! (0x%x)", file_path, errsv);
         s = -2;
         goto exit;
     }
@@ -582,7 +582,7 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
         s = generateNonce(nonce, AES_GCM_NONCE_SIZE);
         if ( s != 0 )
         {
-            EPrintP("Generating Nonce failed! (0x%x)\n", s);
+            EPrint("Generating Nonce failed! (0x%x)\n", s);
             goto exit;
         }
         // prefix data with nonce [0:11] (tag goes to [12:27])
@@ -623,7 +623,7 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
         );
         if ( s != 0 )
         {
-            EPrintP("\nEncrypting file header failed! (0x%x)\n", s);
+            EPrint("\nEncrypting file header failed! (0x%x)\n", s);
             goto exit;
         }
         DPrint("encrypted file header (0x%x)\n", header_enc_size);
@@ -641,7 +641,7 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
     if ( bytes_sent < 0 )
     {
         errsv = getLastSError();
-        EPrintP("Send header failed! (0x%x)\n", errsv);
+        EPrint("Send header failed! (0x%x)\n", errsv);
         s = -1;
         goto exit;
     }
@@ -784,7 +784,7 @@ int sendBytes(SOCKET sock, uint8_t* buffer, size_t* data_bytes_sent, uint32_t by
     bytes_sent = send(sock, (char*)buffer, bytes_size, 0);
     if ( bytes_sent <= 0 || (uint32_t)bytes_sent != bytes_size )
     {
-        EPrintP("Send file bytes failed! (0x%x)\n", getLastSError());
+        EPrint("Send file bytes failed! (0x%x)\n", getLastSError());
         FLeave();
         return -1;
     }
@@ -870,7 +870,7 @@ int sendListing(uint8_t* entries, size_t entries_size, uint32_t entry_count, SOC
 
     if ( entries == NULL && entries_size != 0 )
     {
-        EPrintP("No listing buffer! (0x%x)\n", -1);
+        EPrint("No listing buffer! (0x%x)\n", -1);
         return -1;
     }
 
@@ -917,7 +917,7 @@ int sendListing(uint8_t* entries, size_t entries_size, uint32_t entry_count, SOC
         s = generateNonce(nonce, AES_GCM_NONCE_SIZE);
         if ( s != 0 )
         {
-            EPrintP("Generating Nonce failed! (0x%x)\n", s);
+            EPrint("Generating Nonce failed! (0x%x)\n", s);
             goto exit;
         }
         memcpy(gBuffer, nonce, AES_GCM_NONCE_SIZE);
@@ -931,7 +931,7 @@ int sendListing(uint8_t* entries, size_t entries_size, uint32_t entry_count, SOC
     header_size = (uint32_t)saveFsListHeader(gBuffer_header_ptr, gBuffer_rest_size, &list_header);
     if ( header_size == 0 )
     {
-        EPrintP("Saving list header failed! (0x%x)\n", -1);
+        EPrint("Saving list header failed! (0x%x)\n", -1);
         s = -1;
         goto exit;
     }
@@ -954,7 +954,7 @@ int sendListing(uint8_t* entries, size_t entries_size, uint32_t entry_count, SOC
         );
         if ( s != 0 )
         {
-            EPrintP("\nEncrypting list header failed! (0x%x)\n", s);
+            EPrint("\nEncrypting list header failed! (0x%x)\n", s);
             goto exit;
         }
         send_size = AES_GCM_PREFIX_SIZE + enc_size;
@@ -968,7 +968,7 @@ int sendListing(uint8_t* entries, size_t entries_size, uint32_t entry_count, SOC
     if ( bytes_sent < 0 )
     {
         errsv = getLastSError();
-        EPrintP("Send list header failed! (0x%x)\n", errsv);
+        EPrint("Send list header failed! (0x%x)\n", errsv);
         s = -1;
         goto exit;
     }
@@ -992,7 +992,7 @@ int sendListing(uint8_t* entries, size_t entries_size, uint32_t entry_count, SOC
     block_buffer = (uint8_t*)malloc(block_buffer_size);
     if ( block_buffer == NULL )
     {
-        EPrintP("malloc list buffer failed! (0x%x)\n", getLastError());
+        EPrint("malloc list buffer failed! (0x%x)\n", getLastError());
         s = -1;
         goto exit;
     }
@@ -1020,7 +1020,7 @@ int sendListing(uint8_t* entries, size_t entries_size, uint32_t entry_count, SOC
             s = generateNonce(nonce, AES_GCM_NONCE_SIZE);
             if ( s != 0 )
             {
-                EPrintP("Generating Nonce failed! (0x%x)\n", s);
+                EPrint("Generating Nonce failed! (0x%x)\n", s);
                 goto exit;
             }
             memcpy(block_buffer, nonce, AES_GCM_NONCE_SIZE);
@@ -1040,7 +1040,7 @@ int sendListing(uint8_t* entries, size_t entries_size, uint32_t entry_count, SOC
             );
             if ( s != 0 )
             {
-                EPrintP("\nEncrypting list data failed! (0x%x)\n", s);
+                EPrint("\nEncrypting list data failed! (0x%x)\n", s);
                 goto exit;
             }
             block_size = AES_GCM_PREFIX_SIZE + data_rest_size;
@@ -1128,7 +1128,7 @@ int loadBlockIntoBuffer(
     DPrint("read_size: 0x%x\n", read_size);
     if ( bytes_read != read_size || errsv != 0 )
     {
-        EPrintP("Read file bytes failed! (0x%x)\n", errsv);
+        EPrint("Read file bytes failed! (0x%x)\n", errsv);
         s = ( errsv == 0 ) ? -1 : errsv;
         goto clean;
     }
@@ -1144,7 +1144,7 @@ int loadBlockIntoBuffer(
         s = generateNonce(nonce, AES_GCM_NONCE_SIZE);
         if ( s != 0 )
         {
-            EPrintP("Generating Nonce failed! (0x%x)\n", s);
+            EPrint("Generating Nonce failed! (0x%x)\n", s);
             goto clean;
         }
         // prefix data with nonce
@@ -1170,7 +1170,7 @@ int loadBlockIntoBuffer(
         ); 
         if ( s != 0 )
         {
-            EPrintP("\nEncrypting file data failed! (0x%x)\n", s);
+            EPrint("\nEncrypting file data failed! (0x%x)\n", s);
             goto clean;
         }
         DPrint("enc size: 0x%x\n", buffer_rest_size);
@@ -1260,7 +1260,7 @@ int receiveAnswer(PFsAnswer answer, SOCKET sock, bool is_encrypted)
     reclen_t bytes_recv = recv(sock, (char*)gBuffer, BUFFER_SIZE, 0);
     if ( bytes_recv == SOCKET_ERROR )
     {
-        EPrintP("\nReceiving answer failed! (0x%x)\n", getLastSError());
+        EPrint("\nReceiving answer failed! (0x%x)\n", getLastSError());
         s = -1;
         goto clean;
     }
@@ -1279,7 +1279,7 @@ int receiveAnswer(PFsAnswer answer, SOCKET sock, bool is_encrypted)
         
         if ( bytes_recv < (sendlen_t)(AES_GCM_PREFIX_SIZE + FS_ANSWER_SEND_SIZE) )
         {
-            EPrintP("Received 0x%x answer too short! Expected 0x%x bytes!\n", (uint32_t)bytes_recv, (AES_GCM_PREFIX_SIZE + FS_ANSWER_SEND_SIZE));
+            EPrint("Received 0x%x answer too short! Expected 0x%x bytes!\n", (uint32_t)bytes_recv, (AES_GCM_PREFIX_SIZE + FS_ANSWER_SEND_SIZE));
             s = -1;
             goto clean;
         }
@@ -1306,7 +1306,7 @@ int receiveAnswer(PFsAnswer answer, SOCKET sock, bool is_encrypted)
         );
         if ( s != 0 )
         {
-            EPrintP("\nDecrypting answer failed! (0x%x)\n", s);
+            EPrint("\nDecrypting answer failed! (0x%x)\n", s);
             s = -2;
             goto clean;
         }
@@ -1321,7 +1321,7 @@ int receiveAnswer(PFsAnswer answer, SOCKET sock, bool is_encrypted)
 
         if ( bytes_recv < FS_ANSWER_SEND_SIZE )
         {
-            EPrintP("Received 0x%x answer to short! Expected 0x%x bytes! (0x%x)\n", (uint32_t)bytes_recv, FS_ANSWER_SEND_SIZE, -1);
+            EPrint("Received 0x%x answer to short! Expected 0x%x bytes! (0x%x)\n", (uint32_t)bytes_recv, FS_ANSWER_SEND_SIZE, -1);
             s = -1;
             goto clean;
         }
@@ -1333,12 +1333,12 @@ int receiveAnswer(PFsAnswer answer, SOCKET sock, bool is_encrypted)
     s = loadFsAnswer(answer_ptr, answer_size, answer);
     if ( s != 0 )
     {
-        EPrintP("Loading answer failed! (0x%x)\n", -1);
+        EPrint("Loading answer failed! (0x%x)\n", -1);
         goto clean;
     }
     if ( answer->type != FS_TYPE_ANSWER)
     {
-        EPrintP("Expected answer, got 0x%"PRIx64"! (0x%x)\n", answer->type, -1);
+        EPrint("Expected answer, got 0x%"PRIx64"! (0x%x)\n", answer->type, -1);
         s = -3;
         goto clean;
     }
@@ -1405,7 +1405,7 @@ int runRequestClient(int argc, char** argv, int start_i, SOCKET sock, uint16_t f
         if ( !getFullPathName(out_dir, MAX_PATH, out_full, NULL) )
         {
             s = getLastError();
-            EPrintP("Output dir \"%s\" not found! (0x%x)\n", out_dir, s);
+            EPrint("Output dir \"%s\" not found! (0x%x)\n", out_dir, s);
             goto clean;
         }
         cropTrailingSlash(out_full);
@@ -1421,7 +1421,7 @@ int runRequestClient(int argc, char** argv, int start_i, SOCKET sock, uint16_t f
         if ( paths_ln + path_ln + 1 >= REQ_PATH_MAX_SIZE )
         {
             s = -1;
-            EPrintP("Too many or too long request paths! (0x%x)\n", s);
+            EPrint("Too many or too long request paths! (0x%x)\n", s);
             goto clean;
         }
         memcpy(&paths[paths_ln], argv[i], path_ln);
@@ -1456,7 +1456,7 @@ int runRequestClient(int argc, char** argv, int start_i, SOCKET sock, uint16_t f
         s = generateNonce(nonce, AES_GCM_NONCE_SIZE);
         if ( s != 0 )
         {
-            EPrintP("Generating Nonce failed! (0x%x)\n", s);
+            EPrint("Generating Nonce failed! (0x%x)\n", s);
             goto clean;
         }
         memcpy(gBuffer, nonce, AES_GCM_NONCE_SIZE);
@@ -1479,7 +1479,7 @@ int runRequestClient(int argc, char** argv, int start_i, SOCKET sock, uint16_t f
     if ( header_size == 0 )
     {
         s = -1;
-        EPrintP("Saving request header failed! (0x%x)\n", s);
+        EPrint("Saving request header failed! (0x%x)\n", s);
         goto clean;
     }
     printf("request:\n");
@@ -1502,7 +1502,7 @@ int runRequestClient(int argc, char** argv, int start_i, SOCKET sock, uint16_t f
         );
         if ( s != 0 )
         {
-            EPrintP("\nEncrypting request header failed! (0x%x)\n", s);
+            EPrint("\nEncrypting request header failed! (0x%x)\n", s);
             goto clean;
         }
         send_size = AES_GCM_PREFIX_SIZE + enc_size;
@@ -1516,7 +1516,7 @@ int runRequestClient(int argc, char** argv, int start_i, SOCKET sock, uint16_t f
     if ( bytes_sent < 0 )
     {
         errsv = getLastSError();
-        EPrintP("Send request header failed! (0x%x)\n", errsv);
+        EPrint("Send request header failed! (0x%x)\n", errsv);
         s = -1;
         goto clean;
     }
