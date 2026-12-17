@@ -692,9 +692,35 @@ int handleData(
             buffer_size = ( list_header.parts_count > 0 ) 
                         ? list_header.parts_block_size 
                         : list_header.parts_rest;
-            if ( !buffer_size || list_header.data_size == 0 )
+            if ( list_header.data_size == 0 )
             {
-                EPrintP("Empty listing! (0x%x)\n", -1);
+                // an empty listing ends with its header, no blocks follow
+                printf("\n");
+                printListing(NULL, 0, list_header.entry_count);
+
+                errsv = sendAnswer(1, FS_PACKET_SUCCESS, bytes_received, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
+                if ( errsv != 0 )
+                    goto clean;
+
+                if ( conn_ctxt->key_mode == KEY_MODE_AES && conn_ctxt->is_encrypted )
+                {
+                    // restore the transaction key for the next key header
+                    s = generateAESKey(conn_ctxt->base_secret, AES_SECRET_SIZE);
+                    if ( s != 0 )
+                    {
+                        EPrintP("\nRestoring transaction key failed! (0x%x)\n", s);
+                        goto clean;
+                    }
+                }
+
+                conn_ctxt->data_state = (conn_ctxt->is_encrypted) ? DATA_STATE_KEY_HEADER : DATA_STATE_FILE_HEADER;
+                memset(key_header, 0, sizeof(*key_header));
+                printf("\n");
+                goto clean;
+            }
+            if ( !buffer_size )
+            {
+                EPrintP("Invalid listing size! (0x%x)\n", -1);
                 sendAnswer(4, FS_ERROR_INVALID_SIZE, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
                 s = -1;
                 goto clean;

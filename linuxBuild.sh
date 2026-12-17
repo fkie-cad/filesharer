@@ -84,14 +84,16 @@ function buildTarget() {
         ep=1
     fi
     dp=$((dp & ~$EP_FLAG))
-
-    local flags="-Wl,-z,relro,-z,now -D_FILE_OFFSET_BITS=64 -Wall -pedantic -Wextra"
+    
+    local lang_std="-std=c17 -D_DEFAULT_SOURCE"
+    local flags="$lang_std -Wl,-z,relro,-z,now -D_FILE_OFFSET_BITS=64 -Wall -pedantic -Wextra"
     if [[ ${mode} == $MODE_DEBUG ]]; then
         flags="$flags -ggdb -O0"
     else
         flags="$flags -Ofast -Wl,--gc-sections -ffunction-sections -fdata-sections"
     fi
-    flags="$flags -Werror=return-type -Werror=overflow -Werror=format -Wno-multichar"
+    flags="$flags -Werror=return-type -Werror=overflow -Werror=format"
+    flags="$flags -Wno-multichar"
     flags="$flags -fvisibility=hidden"
     
     if (( $((build_flags & $BUILD_FLAG_STATIC)) == $BUILD_FLAG_STATIC )); then

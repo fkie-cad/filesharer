@@ -788,9 +788,9 @@ int sendListing(uint8_t* entries, size_t entries_size, uint32_t entry_count, SOC
 
     memset(&list_header, 0, sizeof(list_header));
 
-    if ( entries == NULL || entries_size == 0 )
+    if ( entries == NULL && entries_size != 0 )
     {
-        printf("INFO: Nothing to list!\n");
+        EPrintP("No listing buffer! (0x%x)\n", -1);
         return -1;
     }
 
@@ -899,6 +899,10 @@ int sendListing(uint8_t* entries, size_t entries_size, uint32_t entry_count, SOC
         goto exit;
     }
 
+    // an empty listing ends with its header, there are no blocks to send
+    if ( entries_size == 0 )
+        goto exit;
+    
     //
     // send entry blocks
 
@@ -1284,7 +1288,7 @@ int runRequestClient(int argc, char** argv, int start_i, SOCKET sock, uint16_t f
 
     FsKeyHeader key_header;
     FsReqHeader req_header;
-    FsAnswer answer;
+    // FsAnswer answer;
 
     bool is_encrypted = IS_ENCRYPTED(flags);
     uint8_t base_secret[AES_SECRET_SIZE];
