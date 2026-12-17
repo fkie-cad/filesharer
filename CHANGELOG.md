@@ -2,6 +2,7 @@
 
 ## v2.0.3 - 2026/12/17
 - empty dirs now show the info of 0 entries to the client, don't just close the connection anymore.
+- error out on failing midway files instead of freezing
 
 ## v2.0.2 - 2026/12/07
 - Improved client custom error printing, added missing types.

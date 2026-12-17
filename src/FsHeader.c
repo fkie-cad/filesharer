@@ -420,6 +420,7 @@ const char* getFsErrorText(uint32_t code)
         case FS_ERROR_NOT_SHARING: return "Server does not share files!";
         case FS_ERROR_WRONG_REQUEST: return "Invalid request!";
         case FS_ERROR_LIST_FAILED: return "Listing failed!";
+        case FS_ERROR_OPEN_FILE: return "Opening file failed!";
         case FS_ERROR_DECRYPT_AES_KEY: return "Decrypting AES key failed!";
         case FS_ERROR_GENERATE_AES_KEY: return "Generating AES key failed!";
         case FS_ERROR_DECRYPT_FILE_HEADER: return "Decrypting file header failed!";

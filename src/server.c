@@ -1510,6 +1510,12 @@ int handleRequest(PCONN_CTXT conn_ctxt, uint8_t* data_ptr, size_t data_size)
         {
             getBaseName(full_path, strlen(full_path), &req_base_name);
             s = sendFile(full_path, req_base_name, 0, 0, conn_ctxt->client_socket, send_flags);
+            if ( s == SEND_FILE_SKIPPED )
+            {
+                // nothing was sent yet, so the client can still be told
+                sendAnswer(4, FS_ERROR_OPEN_FILE, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
+                goto clean;
+            }
             if ( s != 0 )
                 goto clean;
         }

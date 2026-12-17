@@ -38,6 +38,7 @@ typedef struct _FCBParams {
     const char* start_dir;
     uint16_t flags;
     bool killed;
+    int s; // the error that broke the stream
 } FCBParams, *PFCBParams;
 
 
@@ -207,11 +208,16 @@ int runClient(
         DPrint("  base_name: %s\n", base_name);
 
         if ( fileExists(path) )
-            sendFile(path, base_name, 0, 0, sock, flags);
+            s = sendFile(path, base_name, 0, 0, sock, flags);
         else if ( dirExists(path) )
-            sendDir(path, sock, flags);
+            s = sendDir(path, sock, flags);
         else {
             EPrintP("Path \"%s\" does not exist! (0x%x)\n", path, -1); }
+
+        // a skipped file left nothing on the wire, anything else broke the stream
+        if ( s < 0 )
+            break;
+        s = 0;
     }
 
 done:
@@ -386,7 +392,8 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
     uint32_t enc_parts;
     uint32_t enc_rest;
     uint32_t enc_data_max_size = 0;
-    
+    bool committed = false; // something was sent, the receiver expects this file
+        
     FILE* file = NULL;
     uint8_t* file_buffer = NULL;
     size_t file_offset;
@@ -431,18 +438,6 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
     }
 
 
-    //
-    // send RSA encrypted key header (AES secret)
-
-    if ( is_encrypted )
-    {
-        s = sendKeyHeader(sock, flags, &key_header);
-        if ( s != 0 )
-            goto exit;
-        DPrint("Answer OK.\n");
-        DPrint("Sending file header.\n");
-    }
-    
     if ( is_encrypted )
     {
         enc_data_max_size = enc_block_buffer_size - AES_GCM_PREFIX_SIZE; // nonce + tag
@@ -474,6 +469,46 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
     DPrint("gBuffer_rest_size: 0x%x\n", gBuffer_rest_size);
     DPrint("gBuffer_file_header_offset: 0x%x\n", gBuffer_file_header_offset);
     DPrint("gBuffer_file_header_ptr: %p\n", gBuffer_file_header_ptr);
+    //
+    // Prepare everything that can fail before anything is sent:
+    // after the first header the receiver is committed to this file.
+
+    buffer_size = (file_header.file_size > enc_data_max_size) 
+                    ? enc_block_buffer_size 
+                    : ( is_encrypted ? AES_GCM_PREFIX_SIZE : 0 ) + (uint32_t)file_header.file_size;
+    file_buffer = (uint8_t*)malloc(buffer_size);
+    if ( file_buffer == NULL )
+    {
+        EPrintP("malloc file_buffer failed! (0x%x)\n", getLastError());
+        s = -1;
+        goto exit;
+    }
+    DPrint("buffer of 0x%zx bytes allocated.\n", buffer_size);
+
+    errno = 0;
+    file = fopen(file_path, "rb");
+    errsv = errno;
+    if ( file == NULL )
+    {
+        EPrintP("Can't open file \"%s\"! (0x%x)\n", file_path, errsv);
+        s = -2;
+        goto exit;
+    }
+
+    committed = true;
+
+
+    //
+    // send key header (AES secret)
+
+    if ( is_encrypted )
+    {
+        s = sendKeyHeader(sock, flags, &key_header);
+        if ( s != 0 )
+            goto exit;
+        DPrint("Answer OK.\n");
+        DPrint("Sending file header.\n");
+    }
 
     //
     // send file header
@@ -565,32 +600,6 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
 
     //
     // send file parts
-
-    // create file buffer
-    buffer_size = (file_header.file_size > enc_data_max_size) 
-                    ? enc_block_buffer_size 
-                    : ( is_encrypted ? AES_GCM_PREFIX_SIZE : 0 ) + (uint32_t)file_header.file_size;
-    file_buffer = (uint8_t*)malloc(buffer_size);
-    if ( file_buffer == NULL )
-    {
-        EPrintP("malloc file_buffer failed! (0x%x)\n", getLastError());
-        s = -1;
-        goto exit;
-    }
-    DPrint("buffer of 0x%zx bytes allocated.\n", buffer_size);
-    
-    
-    // open file
-    errno = 0;
-    file = fopen(file_path, "rb");
-    errsv = errno;
-    if ( file == NULL )
-    {
-        EPrintP("Can't open file \"%s\"! (0x%x)\n", file_path, errsv);
-        s = -2;
-        goto exit;
-    }
-
 
     //SYSTEMTIME time = {0};
     //GetSystemTime(&time);
@@ -691,6 +700,12 @@ exit:
     {
         delete_AESKey();
     }
+    
+    // A file that failed before anything was sent is skipped, 
+    // the stream is still in sync.
+    // Any later error broke the stream.
+    if ( s != 0 )
+        s = ( committed ) ? ( ( s < 0 ) ? s : -1 ) : SEND_FILE_SKIPPED;
 
     return s;
 }
@@ -1106,17 +1121,17 @@ clean:
 
 int sendDir(const char* dir_path, SOCKET sock, uint16_t flags)
 {
-    DPrint("sendDir(%s)\n", dir_path);
+    FEnter();
+    DPrint("  dir_path: %s\n");
     DPrint("  check_file: %d\n", flags&FLAG_CHECK_FILE_HASH);
     DPrint("  recursive: %d\n", flags&FLAG_RECURSIVE);
     DPrint("  flat: %d\n", flags&FLAG_FLAT_COPY);
-    int s = 0;
-
     FCBParams params = { 
-        .sock=sock, 
-        .start_dir=dir_path, 
-        .flags=flags, 
-        .killed=false
+        .sock = sock, 
+        .start_dir = dir_path, 
+        .flags = flags, 
+        .killed = false,
+        .s = 0
     };
 
     uint32_t act_flags = 0;
@@ -1125,7 +1140,7 @@ int sendDir(const char* dir_path, SOCKET sock, uint16_t flags)
     DPrint("  act_flags: %u\n", act_flags);
     actOnFilesInDir(dir_path, &fileCB, NULL, act_flags, &params, &(params.killed));
 
-    return s;
+    return params.s;
 }
 
 void fileCB(char* file, char* base_name, void* p)
@@ -1154,15 +1169,14 @@ void fileCB(char* file, char* base_name, void* p)
     DPrint("  base_name: %s (%zu)\n", base_name, base_name_size);
     DPrint("  sub_dir_id: %u\n", sd_id);
 
-#ifdef DEBUG_PRINT
-    bool s =
-#endif
-    sendFile(file, base_name, sd_id, sd_ln, params->sock, params->flags);
-#ifdef DEBUG_PRINT
+    int s = sendFile(file, base_name, sd_id, sd_ln, params->sock, params->flags);
     DPrint("  send file success: %d\n", s);
-#endif
-//    if ( !s )
-//        params->killed = true;
+    // a skipped file left nothing on the wire, anything else broke the stream
+    if ( s < 0 )
+    {
+        params->s = s;
+        params->killed = true;
+    }
 }
 
 int receiveAnswer(PFsAnswer answer, SOCKET sock, bool is_encrypted)

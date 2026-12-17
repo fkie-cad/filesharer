@@ -20,6 +20,8 @@
 // the key header is AES wrapped with the transaction key (serve direction)
 #define KEY_MODE_AES (0x2)
 
+// sendFile result: the file failed before anything was sent, the stream is still in sync
+#define SEND_FILE_SKIPPED (1)
 
 //
 // sender side, implemented in client.c
