@@ -47,10 +47,15 @@ typedef struct _FCBParams {
 
 static uint8_t gBuffer[BUFFER_SIZE];
 static uint32_t enc_block_buffer_size = STD_BLOCK_SIZE; // has to be \in [PAGE_SIZE, ULONG_MAX]
+
 // the transaction key of a serve transaction, restored after each file
 static uint8_t transaction_secret[AES_SECRET_SIZE];
 static bool has_transaction_secret = false;
 static uint32_t key_header_index = 0;
+
+// file counts of the current send or serve run
+static uint32_t files_sent = 0;
+static uint32_t files_failed = 0;
 
 #define REQ_PATH_MAX_SIZE (0x800)
 
@@ -119,6 +124,12 @@ int runRequestClient(
     char* out_dir
 );
 
+static int sendSkipNotice(
+    SOCKET sock, 
+    uint16_t flags, 
+    uint32_t code, 
+    size_t info
+);
 
 int runClient(
     int argc,
@@ -186,7 +197,9 @@ int runClient(
         s = runRequestClient(argc, argv, start_i, sock, flags, out_dir);
         goto done;
     }
-
+    
+    resetSendStats();
+    
     for ( i = start_i, j=1; i < argc; i++, j++ )
     {
         DPrint("argv[%d]: %s\n", i, argv[i]);
@@ -208,11 +221,21 @@ int runClient(
         DPrint("  base_name: %s\n", base_name);
 
         if ( fileExists(path) )
+        {
             s = sendFile(path, base_name, 0, 0, sock, flags);
+            if ( s == SEND_FILE_SKIPPED )
+                s = sendSkipNotice(sock, flags, FS_ERROR_OPEN_FILE, (size_t)j);
+        }
         else if ( dirExists(path) )
+        {
             s = sendDir(path, sock, flags);
-        else {
-            EPrintP("Path \"%s\" does not exist! (0x%x)\n", path, -1); }
+        }
+        else
+        {
+            EPrintP("Path \"%s\" does not exist! (0x%x)\n", path, -1);
+            files_failed++;
+            s = sendSkipNotice(sock, flags, FS_ERROR_PATH_NOT_FOUND, (size_t)j);
+        }
 
         // a skipped file left nothing on the wire, anything else broke the stream
         if ( s < 0 )
@@ -220,6 +243,8 @@ int runClient(
         s = 0;
     }
 
+    printSendStats();
+    
 done:
 
     printf("Bye.\n");
@@ -371,6 +396,40 @@ clean:
     return s;
 }
 
+/*
+ * Tell the receiver that a path or file meant to be sent was skipped.
+ * Only valid while nothing of it was sent, so the stream is still in sync.
+ * In send direction every item starts with its own RSA wrapped key header,
+ * so an encrypted notice gets one too. A serving sender is still on the transaction key.
+ *
+ * @return 0, or a negative error: the stream is broken
+ */
+static int sendSkipNotice(SOCKET sock, uint16_t flags, uint32_t code, size_t info)
+{
+    FsKeyHeader key_header;
+    bool is_encrypted = IS_ENCRYPTED(flags);
+    bool own_key = is_encrypted && !(flags & FLAG_AES_KEY_WRAP);
+    int s = 0;
+
+    memset(&key_header, 0, sizeof(key_header));
+
+    if ( own_key )
+    {
+        s = sendKeyHeader(sock, flags, &key_header);
+        if ( s != 0 )
+            goto clean;
+    }
+
+    s = sendNotice(code, info, sock, is_encrypted);
+
+clean:
+    memset(&key_header, 0, sizeof(key_header));
+    if ( own_key )
+        delete_AESKey();
+
+    return ( s > 0 ) ? -1 : s;
+}
+
 int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint16_t sd_ln, SOCKET sock, uint16_t flags)
 {
     sendlen_t bytes_sent;
@@ -490,7 +549,8 @@ int sendFile(const char* file_path, const char* base_name, uint16_t sd_id, uint1
     errsv = errno;
     if ( file == NULL )
     {
-        EPrintP("Can't open file \"%s\"! (0x%x)\n", file_path, errsv);
+        // exit already got two newlines
+        EPrintP("Can't open file \"%s\"! (0x%x)", file_path, errsv);
         s = -2;
         goto exit;
     }
@@ -706,7 +766,11 @@ exit:
     // Any later error broke the stream.
     if ( s != 0 )
         s = ( committed ) ? ( ( s < 0 ) ? s : -1 ) : SEND_FILE_SKIPPED;
-
+    if ( s == 0 )
+        files_sent++;
+    else
+        files_failed++;
+    
     return s;
 }
 
@@ -1122,7 +1186,7 @@ clean:
 int sendDir(const char* dir_path, SOCKET sock, uint16_t flags)
 {
     FEnter();
-    DPrint("  dir_path: %s\n");
+    DPrint("  dir_path: %s\n", dir_path);
     DPrint("  check_file: %d\n", flags&FLAG_CHECK_FILE_HASH);
     DPrint("  recursive: %d\n", flags&FLAG_RECURSIVE);
     DPrint("  flat: %d\n", flags&FLAG_FLAT_COPY);
@@ -1170,8 +1234,13 @@ void fileCB(char* file, char* base_name, void* p)
     DPrint("  sub_dir_id: %u\n", sd_id);
 
     int s = sendFile(file, base_name, sd_id, sd_ln, params->sock, params->flags);
-    DPrint("  send file success: %d\n", s);
-    // a skipped file left nothing on the wire, anything else broke the stream
+    DPrint("  send file result: %d\n", s);
+
+    // A skipped file left nothing on the wire, tell the receiver about it.
+    if ( s == SEND_FILE_SKIPPED )
+        s = sendSkipNotice(params->sock, params->flags, FS_ERROR_OPEN_FILE, 0);
+
+    // anything else broke the stream
     if ( s < 0 )
     {
         params->s = s;
@@ -1466,4 +1535,15 @@ clean:
 
     FLeave();
     return s;
+}
+
+void resetSendStats(void)
+{
+    files_sent = 0;
+    files_failed = 0;
+}
+
+void printSendStats(void)
+{
+    printf("Files sent: %u, failed: %u\n", files_sent, files_failed);
 }

@@ -64,6 +64,9 @@ typedef struct _CONN_CTXT {
     uint32_t key_header_index; // aad of the next AES wrapped key header
     char* share_root; // NULL if not sharing
     uint8_t base_secret[AES_SECRET_SIZE]; // transaction key of a get/list transaction
+    uint32_t files_started; // file headers accepted
+    uint32_t files_ok; // files received completely and, if given, with a correct hash
+    uint32_t files_skipped; // files the sender reported as skipped
 } CONN_CTXT, *PCONN_CTXT;
 
 typedef struct _CONN_FILE {
@@ -133,6 +136,11 @@ int sendAnswer(
     size_t info, 
     SOCKET sock, 
     bool is_encrypted
+);
+
+static int handleNotice(
+    PCONN_CTXT conn_ctxt,
+    PFsAnswer notice
 );
 
 int handleData(
@@ -287,11 +295,12 @@ int handleConnection(SOCKET ListenSocket, char* rec_dir, uint16_t flags)
         printf("  accept failed with error: 0x%x\n", le);
         return 1;
     }
-    printf("  connection accepted\n");
+    printf("  connection accepted\n\n");
     if ( addr_ln > 0)
     {
         printf("Connected Client Info:\n");
         printSockAddr(&addr, (int)addr_ln);
+        printf("\n");
     }
 
     s = runRecvLoop(
@@ -390,6 +399,12 @@ int runRecvLoop(
     while ( bytes_recv > 0 && conn_ctxt.data_state != DATA_STATE_DONE );
     
 clean:
+    if ( conn_ctxt.files_started > 0 || conn_ctxt.files_skipped > 0 )
+    {
+        printf("\nFiles received: %u, failed: %u\n", 
+            conn_ctxt.files_ok, 
+            conn_ctxt.files_started - conn_ctxt.files_ok + conn_ctxt.files_skipped);
+    }
     memset(&key_header, 0, sizeof(key_header));
     memset(conn_ctxt.base_secret, 0, AES_SECRET_SIZE);
     
@@ -483,7 +498,8 @@ int handleData(
 
             if ( conn_ctxt->result < AES_GCM_PREFIX_SIZE + FS_KEY_HEADER_SIZE )
             {
-                // the sender ended the transaction with an error answer
+                // an answer ends the transaction, 
+                // a notice reports a skipped path or file
                 FsAnswer end_answer;
 
                 s = decryptData(
@@ -506,6 +522,12 @@ int handleData(
 
                 memset(&end_answer, 0, sizeof(end_answer));
                 loadFsAnswer(data_ptr, buffer_size, &end_answer);
+                if ( end_answer.type == FS_TYPE_NOTICE )
+                {
+                    // a skipped path or file, the transaction goes on
+                    s = handleNotice(conn_ctxt, &end_answer);
+                    goto clean;
+                }
                 printf("Server ended the transaction:\n");
                 printFsError(end_answer.code);
                 conn_ctxt->data_state = DATA_STATE_DONE;
@@ -649,6 +671,16 @@ int handleData(
             conn_ctxt->data_state = DATA_STATE_DONE;
             goto clean;
         }
+        
+        if ( header_type == FS_TYPE_NOTICE )
+        {
+            // a skipped path or file, the transaction goes on
+            FsAnswer notice;
+            memset(&notice, 0, sizeof(notice));
+            loadFsAnswer(data_ptr, (uint32_t)buffer_size, &notice);
+            s = handleNotice(conn_ctxt, &notice);
+            goto clean;
+        }
 
         if ( header_type == FS_TYPE_ANSWER )
         {
@@ -767,7 +799,8 @@ int handleData(
             sendAnswer(4, FS_ERROR_WRONG_HEADER_TYPE, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
             goto clean;
         }
-
+        conn_ctxt->files_started++;
+        
         if ( strlen(rec_dir) + file_header->sub_dir_ln + file_header->base_name_ln + 3 >= MAX_PATH )
         {
             sendAnswer(4, FS_ERROR_FILE_PATH_TOO_BIG, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
@@ -958,9 +991,18 @@ int handleData(
                 if ( file_header->hash_ln > 0 )
                 {
                     if ( checkHash(file_path, file_header->hash) )
+                    {
                         printf("  Checking hash: correct.\n");
+                        conn_ctxt->files_ok++;
+                    }
                     else
+                    {
                         printf("  Checking hash: ERROR!\n");
+                    }
+                }
+                else
+                {
+                    conn_ctxt->files_ok++;
                 }
             }
 
@@ -1000,7 +1042,7 @@ clean:
     return s;
 }
 
-int sendAnswer(uint8_t state, uint32_t code, size_t info, SOCKET sock, bool is_encrypted)
+static int sendFsMessage(uint64_t type, uint8_t state, uint32_t code, size_t info, SOCKET sock, bool is_encrypted)
 {
     FEnter();
 
@@ -1014,7 +1056,7 @@ int sendAnswer(uint8_t state, uint32_t code, size_t info, SOCKET sock, bool is_e
     uint8_t* tag_ptr = ( is_encrypted ) ? &gBuffer[AES_GCM_NONCE_SIZE] : NULL;
     //size_t rest_size = BUFFER_SIZE - AES_GCM_PREFIX_SIZE;
 
-    FsAnswer a = { .state = state, .code = code, .info = info };
+    FsAnswer a = { .type = type, .state = state, .code = code, .info = info };
     uint32_t answer_size = (uint32_t)saveFsAnswer(answer_ptr, &a);
     uint32_t data_buffer_size = BUFFER_SIZE;
     //uint8_t* buffer_ptr = (uint8_t*)gBuffer;
@@ -1099,6 +1141,24 @@ clean:
 
     FLeave();
     return s;
+}
+
+int sendAnswer(uint8_t state, uint32_t code, size_t info, SOCKET sock, bool is_encrypted)
+{
+    return sendFsMessage(FS_TYPE_ANSWER, state, code, info, sock, is_encrypted);
+}
+
+int sendNotice(uint32_t code, size_t info, SOCKET sock, bool is_encrypted)
+{
+    FsAnswer answer;
+    int s;
+
+    s = sendFsMessage(FS_TYPE_NOTICE, 3, code, info, sock, is_encrypted);
+    if ( s != 0 )
+        return s;
+
+    // keep the ping-pong: the receiver acknowledges the notice
+    return receiveAnswer(&answer, sock, is_encrypted);
 }
 
 bool checkHash(char* path, uint8_t* f_hash)
@@ -1440,6 +1500,10 @@ int handleRequest(PCONN_CTXT conn_ctxt, uint8_t* data_ptr, size_t data_size)
 
     //
     // serve every requested path
+    // A path that fails before anything of it was sent is reported 
+    // to the client with a notice, and the next path is served.
+
+    resetSendStats();
 
     offset = 0;
     for ( i = 0; i < req_header.path_count; i++ )
@@ -1461,8 +1525,10 @@ int handleRequest(PCONN_CTXT conn_ctxt, uint8_t* data_ptr, size_t data_size)
             else if ( s == SHARE_PATH_TOO_LONG )
                 code = FS_ERROR_FILE_PATH_TOO_BIG;
 
-            sendAnswer(4, code, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
-            goto clean;
+            s = sendNotice(code, i + 1, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
+            if ( s != 0 )
+                goto clean;
+            continue;
         }
         
         // resolveSharePath only checks the requested path, not what is walked from it
@@ -1471,9 +1537,10 @@ int handleRequest(PCONN_CTXT conn_ctxt, uint8_t* data_ptr, size_t data_size)
             && strcmp(full_path, conn_ctxt->share_root) != 0 )
         {
             EPrintP("Sub dirs are not shared! (0x%x)\n", -1);
-            sendAnswer(4, FS_ERROR_PATH_FORBIDDEN, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
-            s = -1;
-            goto clean;
+            s = sendNotice(FS_ERROR_PATH_FORBIDDEN, i + 1, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
+            if ( s != 0 )
+                goto clean;
+            continue;
         }
         
         if ( req_header.op == FS_OP_LIST )
@@ -1481,9 +1548,10 @@ int handleRequest(PCONN_CTXT conn_ctxt, uint8_t* data_ptr, size_t data_size)
             if ( !dirExists(full_path) )
             {
                 EPrintP("Listing needs a directory! (0x%x)\n", -1);
-                sendAnswer(4, FS_ERROR_PATH_NOT_FOUND, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
-                s = -1;
-                goto clean;
+                s = sendNotice(FS_ERROR_WRONG_REQUEST, i + 1, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
+                if ( s != 0 )
+                    goto clean;
+                continue;
             }
 
             s = buildListing(
@@ -1496,8 +1564,10 @@ int handleRequest(PCONN_CTXT conn_ctxt, uint8_t* data_ptr, size_t data_size)
                 );
             if ( s != 0 )
             {
-                sendAnswer(4, FS_ERROR_LIST_FAILED, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
-                goto clean;
+                s = sendNotice(FS_ERROR_LIST_FAILED, i + 1, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
+                if ( s != 0 )
+                    goto clean;
+                continue;
             }
 
             s = sendListing(entries, entries_size, entry_count, conn_ctxt->client_socket, send_flags);
@@ -1512,28 +1582,30 @@ int handleRequest(PCONN_CTXT conn_ctxt, uint8_t* data_ptr, size_t data_size)
             s = sendFile(full_path, req_base_name, 0, 0, conn_ctxt->client_socket, send_flags);
             if ( s == SEND_FILE_SKIPPED )
             {
-                // nothing was sent yet, so the client can still be told
-                sendAnswer(4, FS_ERROR_OPEN_FILE, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
-                goto clean;
+                // nothing of it was sent, so the client can still be told
+                s = sendNotice(FS_ERROR_OPEN_FILE, i + 1, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
             }
             if ( s != 0 )
                 goto clean;
         }
         else if ( dirExists(full_path) )
         {
+            // files of the dir that fail early are reported by fileCB
             s = sendDir(full_path, conn_ctxt->client_socket, send_flags);
             if ( s != 0 )
                 goto clean;
         }
         else
         {
-            sendAnswer(4, FS_ERROR_PATH_NOT_FOUND, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
-            s = -1;
-            goto clean;
+            s = sendNotice(FS_ERROR_PATH_NOT_FOUND, i + 1, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
+            if ( s != 0 )
+                goto clean;
         }
     }
     
     printf("\nRequest served.\n");
+    if ( req_header.op == FS_OP_GET )
+        printSendStats();
     
 clean:
     if ( entries != NULL )
@@ -1545,5 +1617,28 @@ clean:
     shutdown(conn_ctxt->client_socket, SD_SEND);
     
     FLeave();
+    return s;
+}
+
+static int handleNotice(PCONN_CTXT conn_ctxt, PFsAnswer notice)
+{
+    int s;
+
+    if ( notice->info > 0 )
+        printf("Sender skipped path %zu: %s\n", notice->info, getFsErrorText(notice->code));
+    else
+        printf("Sender skipped a file: %s\n", getFsErrorText(notice->code));
+    printf("\n");
+    conn_ctxt->files_skipped++;
+
+    // acknowledge, the sender waits for it before going on
+    s = sendAnswer(1, FS_PACKET_SUCCESS, 0, conn_ctxt->client_socket, conn_ctxt->is_encrypted);
+
+    // A notice replaces a whole item, so the next one starts from its beginning:
+    // a key header if encrypted, a file header otherwise.
+    conn_ctxt->data_state = (conn_ctxt->is_encrypted) 
+                            ? DATA_STATE_KEY_HEADER 
+                            : DATA_STATE_FILE_HEADER;
+
     return s;
 }

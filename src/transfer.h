@@ -38,6 +38,10 @@ void setTransactionSecret(
 
 void clearTransactionSecret(void);
 
+void resetSendStats(void);
+
+void printSendStats(void);
+
 int runRequestClient(
     int argc, 
     char** argv, 
@@ -92,6 +96,18 @@ int runRecvLoop(
 
 int sendAnswer(
     uint8_t state,
+    uint32_t code,
+    size_t info,
+    SOCKET sock,
+    bool is_encrypted
+);
+
+/**
+ * Send a notice about a skipped path or file and wait for its acknowledgement.
+ * Unlike an error answer it does not end the transaction.
+ * info: the 1-based index of the requested path, 0 for a file inside a requested dir
+ */
+int sendNotice(
     uint32_t code,
     size_t info,
     SOCKET sock,

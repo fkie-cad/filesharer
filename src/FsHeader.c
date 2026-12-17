@@ -366,7 +366,7 @@ FsAnswerOffsets fs_answer_offsets = {
 
 size_t saveFsAnswer(uint8_t* buffer, PFsAnswer a)
 {
-    uint64_t type = FS_TYPE_ANSWER;
+    uint64_t type = ( a->type != 0 ) ? a->type : FS_TYPE_ANSWER;
     size_t answer_size = fs_answer_offsets.state + member_size(FsAnswer, state);
     memset(buffer, 0, answer_size);
 
